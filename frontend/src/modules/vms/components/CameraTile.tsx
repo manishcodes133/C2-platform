@@ -41,6 +41,7 @@ import { vmsSnapshot } from "../api";
 import { captureFrameFromVideo, type SnapshotResult } from "../hooks/useSnapshot";
 import type { WebRTCStatus } from "../hooks/useWebRTC";
 import PTZPanel from "./PTZPanel";
+import { isNativeProvider } from "../utils/nativeProviders";
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -184,6 +185,8 @@ export default function CameraTile({
     return () => clearInterval(interval);
   });
 
+  const isNativeCamera = isNativeProvider(camera.provider);
+
   const handleSnapshot = useCallback(async () => {
     // 1. If video is currently playing in the tile, capture frame directly from canvas
     const videoEl = tileRef.current?.querySelector("video");
@@ -193,6 +196,11 @@ export default function CameraTile({
         onSnapshot(camera.id, camera.name, direct);
         return;
       }
+    }
+
+    // Native cameras have no VMS snapshot API: only the live frame can be captured.
+    if (isNativeCamera) {
+      return;
     }
 
     // 2. Otherwise trigger provider API capture
@@ -210,7 +218,7 @@ export default function CameraTile({
     } catch (err) {
       console.error(`Snapshot failed for ${camera.id}:`, err);
     }
-  }, [camera.id, camera.name, onSnapshot]);
+  }, [camera.id, camera.name, onSnapshot, isNativeCamera]);
 
   // Incident border class
   const incidentBorderClass = hasActiveIncident
@@ -632,12 +640,15 @@ export default function CameraTile({
               accent
             />
           )}
-          <ToolbarBtn
-            icon={<Play size={12} />}
-            title="Playback"
-            onClick={onOpenPlayback}
-          />
-          {(camera.provider || "milestone").toLowerCase() !== "i2v" && (
+          {/* Recorded playback and bookmarks need an external VMS. */}
+          {!isNativeCamera && (
+            <ToolbarBtn
+              icon={<Play size={12} />}
+              title="Playback"
+              onClick={onOpenPlayback}
+            />
+          )}
+          {!isNativeCamera && (camera.provider || "milestone").toLowerCase() !== "i2v" && (
             <ToolbarBtn
               icon={<Bookmark size={12} />}
               title="Create Bookmark"

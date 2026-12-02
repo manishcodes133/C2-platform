@@ -13,12 +13,17 @@ from sqlite3 import IntegrityError
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import Asset, VMSCamera, VMSCameraGroup, VMSConfiguration
+from app.models import (
+    Alert, Asset, AssetEvent, AssetLiveStatus, AssetPosition, SopInstance, SopStepInstance,
+    VMSCamera, VMSCameraGroup, VMSConfiguration,
+)
+from ..models import VMSCameraEvent, VMSIncidentCamera, VMSRecordingExport, VMSSnapshot
 from .mediamtx_manager import get_mediamtx_manager
+from .native_camera_service import is_native_provider
 from ..schemas import (
     CameraCreate, CameraUpdate, CameraResponse, CameraStatus,
     CameraGroupCreate, CameraGroupResponse, CameraWithGroup,
@@ -831,8 +836,14 @@ class CameraService:
         )
 
         register_payload = []
+        native_cameras = []
         db_dirty = False
         for cam in selected_cameras:
+            if is_native_provider(cam.provider):
+                # Native cameras never go through register_cameras (it patches
+                # existing paths); they are only added when absent, below.
+                native_cameras.append(cam)
+                continue
             stream_url = cam.stream_url
             cfg = cam.vms_config
             if not cfg and cam.vms_config_id:
@@ -901,6 +912,7 @@ class CameraService:
 
         mediamtx = get_mediamtx_manager()
         register_stats = await mediamtx.register_cameras(register_payload)
+        await self._ensure_native_paths(native_cameras)
 
         # Track valid active keys
         selected_ids = {str(cam.id) for cam in selected_cameras}
@@ -962,8 +974,12 @@ class CameraService:
             return
 
         payload = []
+        native_cameras = []
         db_dirty = False
         for cam in cameras:
+            if is_native_provider(cam.provider):
+                native_cameras.append(cam)
+                continue
             stream_url = cam.stream_url
             cfg = cam.vms_config
             if not cfg and cam.vms_config_id:
@@ -1025,9 +1041,23 @@ class CameraService:
             except Exception as exc:
                 logger.warning("Failed to commit resolved stream_urls: %s", exc)
 
+        await self._ensure_native_paths(native_cameras)
         if not payload:
             return
         await get_mediamtx_manager().register_cameras(payload)
+
+    async def _ensure_native_paths(self, cameras: list[VMSCamera]) -> None:
+        """Add missing native camera paths. Never patches or removes (see NativeCameraService)."""
+        if not cameras:
+            return
+        from .native_camera_service import NativeCameraService
+
+        native = NativeCameraService(self.db)
+        for cam in cameras:
+            try:
+                await native.ensure_path(cam)
+            except Exception:  # noqa: BLE001 - one camera must not break the reconcile
+                logger.warning("Native camera path check failed for camera %s", cam.id, exc_info=True)
 
     async def _remove_camera_path(self, camera_id: UUID) -> None:
         await self._remove_camera_paths([camera_id])
@@ -1116,23 +1146,162 @@ class CameraService:
         await self.db.commit()
         return True
     
-    async def delete_camera(self, camera_id: UUID) -> bool:
-        """Delete a camera and unregister MediaMTX path."""
-        result = await self.db.execute(
-            select(VMSCamera).where(VMSCamera.id == camera_id)
-        )
-        camera = result.scalar_one_or_none()
-        
-        if not camera:
-            return False
+    # ─── Managed Cameras (DB) / Hard Delete ───────────────────────────────────
 
-        # Clean up MediaMTX path before deleting DB record
-        await self._remove_camera_path(camera.id)
-        
-        await self.db.delete(camera)
-        await self.db.commit()
-        return True
-    
+    async def list_managed_cameras(
+        self,
+        provider_id: Optional[str] = None,
+        include_deselected: bool = False,
+    ) -> list[dict]:
+        """
+        List cameras persisted in the database with their event (alert) count.
+        Reads the DB only — never calls the provider, so it works while the
+        provider is offline.
+        """
+        event_count = func.count(VMSCameraEvent.id).label("event_count")
+        query = (
+            select(
+                VMSCamera.id,
+                VMSCamera.name,
+                VMSCamera.provider_camera_id,
+                VMSCamera.provider,
+                VMSCamera.asset_id,
+                VMSCamera.is_selected,
+                VMSCamera.location,
+                VMSCamera.created_at,
+                VMSCamera.vms_config_id,
+                VMSCamera.lat,
+                VMSCamera.lon,
+                VMSCamera.status,
+                event_count,
+            )
+            .outerjoin(VMSCameraEvent, VMSCameraEvent.camera_id == VMSCamera.id)
+            .group_by(VMSCamera.id)
+            .order_by(VMSCamera.name)
+        )
+        if provider_id:
+            query = query.where(VMSCamera.provider == provider_id)
+        if not include_deselected:
+            query = query.where(VMSCamera.is_selected.is_(True))
+
+        result = await self.db.execute(query)
+        return [
+            {
+                "id": row.id,
+                "name": row.name,
+                "external_id": row.provider_camera_id,
+                "provider": row.provider,
+                "asset_id": row.asset_id,
+                "is_selected": bool(row.is_selected),
+                "location": row.location,
+                "created_at": row.created_at,
+                "vms_config_id": row.vms_config_id,
+                "lat": row.lat,
+                "lon": row.lon,
+                "status": row.status,
+                "event_count": int(row.event_count or 0),
+            }
+            for row in result.all()
+        ]
+
+    async def get_delete_impact(self, camera_id: UUID) -> Optional[dict]:
+        """Count the records a hard delete would remove. None if the camera does not exist."""
+        exists = await self.db.execute(
+            select(VMSCamera.id, VMSCamera.asset_id).where(VMSCamera.id == camera_id)
+        )
+        camera = exists.one_or_none()
+        if camera is None:
+            return None
+
+        def _count(model):
+            return (
+                select(func.count())
+                .select_from(model)
+                .where(model.camera_id == camera_id)
+                .scalar_subquery()
+            )
+
+        result = await self.db.execute(
+            select(
+                _count(VMSCameraEvent).label("events"),
+                _count(VMSSnapshot).label("snapshots"),
+                _count(VMSRecordingExport).label("exports"),
+                _count(VMSIncidentCamera).label("incidents"),
+                select(func.count())
+                .select_from(Alert)
+                .where(Alert.asset_id == camera.asset_id)
+                .scalar_subquery()
+                .label("alerts"),
+            )
+        )
+        row = result.one()
+        return {
+            "events": int(row.events or 0),
+            "snapshots": int(row.snapshots or 0),
+            "exports": int(row.exports or 0),
+            "incidents": int(row.incidents or 0),
+            "alerts": int(row.alerts or 0) if camera.asset_id is not None else 0,
+        }
+
+    async def _delete_asset_dependents(self, asset_id: UUID) -> None:
+        """
+        Delete rows that reference the asset WITHOUT ON DELETE CASCADE, children
+        first, so the Asset delete is not blocked by FK constraints. Runs inside
+        the caller's transaction (no commit here).
+        """
+        alert_ids = select(Alert.id).where(Alert.asset_id == asset_id)
+        sop_ids = select(SopInstance.id).where(SopInstance.alert_id.in_(alert_ids))
+        await self.db.execute(delete(SopStepInstance).where(SopStepInstance.sop_id.in_(sop_ids)))
+        await self.db.execute(delete(SopInstance).where(SopInstance.alert_id.in_(alert_ids)))
+        await self.db.execute(delete(Alert).where(Alert.asset_id == asset_id))
+        await self.db.execute(delete(AssetEvent).where(AssetEvent.asset_id == asset_id))
+        await self.db.execute(delete(AssetLiveStatus).where(AssetLiveStatus.asset_id == asset_id))
+        await self.db.execute(delete(AssetPosition).where(AssetPosition.asset_id == asset_id))
+
+    async def hard_delete_camera(self, camera_id: UUID, actor: Optional[str] = None) -> Optional[dict]:
+        """
+        Permanently delete a camera and everything attached to it.
+
+        Deletes the linked Asset (DB cascade removes the VMSCamera and its
+        events, snapshots, exports, permissions and incident links). Falls back
+        to deleting the camera row alone if it has no Asset. The MediaMTX path
+        is removed after commit on a best-effort basis.
+
+        Returns the impact counts, or None if the camera does not exist.
+        """
+        result = await self.db.execute(
+            select(VMSCamera.id, VMSCamera.name, VMSCamera.asset_id).where(VMSCamera.id == camera_id)
+        )
+        camera = result.one_or_none()
+        if camera is None:
+            return None
+
+        impact = await self.get_delete_impact(camera_id) or {}
+
+        try:
+            if camera.asset_id is not None:
+                await self._delete_asset_dependents(camera.asset_id)
+                await self.db.execute(delete(Asset).where(Asset.id == camera.asset_id))
+            else:
+                await self.db.execute(delete(VMSCamera).where(VMSCamera.id == camera_id))
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            logger.exception("Failed to hard-delete camera %s", camera_id)
+            raise
+
+        # MediaMTX path is keyed by camera id; cleanup must never fail the delete.
+        try:
+            await self._remove_camera_path(camera_id)
+        except Exception:
+            logger.warning("Failed to remove MediaMTX path for deleted camera %s", camera_id, exc_info=True)
+
+        logger.info(
+            "Camera hard-deleted: id=%s name=%s asset=%s actor=%s impact=%s",
+            camera_id, camera.name, camera.asset_id, actor, impact,
+        )
+        return {"camera_id": str(camera_id), "name": camera.name, **impact}
+
     # ─── Provider Sync ────────────────────────────────────────────────────────
     
     async def sync_from_provider(

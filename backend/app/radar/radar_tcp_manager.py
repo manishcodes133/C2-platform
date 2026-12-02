@@ -556,21 +556,24 @@ class RadarConnectionInstance:
             except asyncio.CancelledError:
                 pass
 
-        if self._server:
-            self._server.close()
-            try:
-                await self._server.wait_closed()
-            except Exception:
-                pass
-            self._server = None
-
+        # Close the active client connection BEFORE awaiting server shutdown:
+        # since Python 3.12, Server.wait_closed() blocks until every accepted
+        # connection is closed, so a still-connected radar would hang stop().
         if self._active_writer:
             try:
                 self._active_writer.close()
-                await self._active_writer.wait_closed()
+                await asyncio.wait_for(self._active_writer.wait_closed(), timeout=2.0)
             except Exception:
                 pass
             self._active_writer = None
+
+        if self._server:
+            self._server.close()
+            try:
+                await asyncio.wait_for(self._server.wait_closed(), timeout=2.0)
+            except Exception:
+                pass
+            self._server = None
 
         if self._task and not self._task.done():
             self._task.cancel()
@@ -790,6 +793,16 @@ class RadarConnectionInstance:
         self._sequence_counter = getattr(self, "_sequence_counter", 0) + 1
         seq = self._sequence_counter
 
+        # Defined before the target loop: it is also used after the loop, which
+        # previously raised UnboundLocalError for frames with zero targets.
+        def _safe_create_task(coro):
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                coro.close()  # no running loop (sync caller): avoid "never awaited"
+                return None
+            return loop.create_task(coro)
+
         for enriched in enriched_targets:
             track_id = str(enriched["track_id"])
             source_id = str(enriched["source_target_id"])
@@ -868,13 +881,6 @@ class RadarConnectionInstance:
                     "last_seen": enriched["last_seen"],
                 },
             }
-            def _safe_create_task(coro):
-                try:
-                    loop = asyncio.get_running_loop()
-                    return loop.create_task(coro)
-                except RuntimeError:
-                    return None
-
             _safe_create_task(ws_manager.broadcast(tgt_update_event))
 
             # Alert Engine Evaluation — only evaluate active in-range detections

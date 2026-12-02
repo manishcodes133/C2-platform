@@ -1870,6 +1870,9 @@ import { getSopByAlert } from "../services/alertApi";
 import { getAlerts, getUsers, assignAlert } from "../services/alertService";
 import { useAlertStore } from "../store/alertStore";
 import { getAssets, AssetRecord } from "../../../api/assets";
+import { useMilestoneAlertFrame } from "../../../modules/vms/hooks/useMilestoneAlertFrame";
+import { openAlertPlayback } from "../../../modules/vms/utils/alertPlayback";
+import { useNavigate } from "react-router-dom";
 
 type StepStatus = "pending" | "active" | "completed" | "skipped";
 type AlertStatus =
@@ -2384,6 +2387,28 @@ export default function AlertDetail({
     return { hasData, isAccessControl, envelope, detectionAttributes, images, rawMsg, isMessageValid };
   }, [selectedAlert]);
 
+  // Milestone alarms carry no snapshot — capture one recorded frame at the alarm time.
+  const alertOther = (selectedAlert?.other || {}) as Record<string, any>;
+  const needsRecordedFrame =
+    // event_service stores the VMS provider as other.provider ("source" is "VMS CAMERA" on alerts)
+    String(alertOther.provider || "").toLowerCase() === "milestone" &&
+    Boolean(alertOther.camera_id) &&
+    cameraDetails.images.length === 0;
+  const { frameUrl: recordedFrameUrl, status: recordedFrameStatus } = useMilestoneAlertFrame(
+    needsRecordedFrame ? String(alertOther.camera_id) : null,
+    alertOther.alert_time,
+    `${alertOther.camera_id}|${alertOther.alert_time}`,
+  );
+
+  // "View Playback": open the VMS Playback tab with a 3-hour window, playing from the alarm time.
+  const navigate = useNavigate();
+  const canViewPlayback = needsRecordedFrame && Boolean(alertOther.alert_time);
+  const handleViewPlayback = () => {
+    if (!canViewPlayback) return;
+    openAlertPlayback(String(alertOther.camera_id), String(alertOther.alert_time), selectedAlert?.title);
+    navigate("/vms");
+  };
+
   const dfAlertDetails = useMemo(() => {
     if (!selectedAlert) return null;
 
@@ -2881,6 +2906,72 @@ export default function AlertDetail({
                     />
                   </div>
                 ))}
+              </div>
+            </>
+          )}
+
+          {needsRecordedFrame && (
+            <>
+              <div style={cameraSectionTitle(ui, true)}>EVIDENCE</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 9, color: ui.muted }}>Recorded Frame</span>
+                {recordedFrameStatus === "ready" && recordedFrameUrl ? (
+                  <img
+                    src={recordedFrameUrl}
+                    alt="Recorded frame at alarm time"
+                    style={{
+                      width: 200,
+                      height: 112,
+                      objectFit: "cover",
+                      borderRadius: 6,
+                      border: `1px solid ${ui.borderSoft}`,
+                      cursor: "pointer",
+                    }}
+                    onClick={() => setPreviewImage(recordedFrameUrl)}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 200,
+                      height: 112,
+                      borderRadius: 6,
+                      border: `1px dashed ${ui.borderSoft}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 10,
+                      color: ui.muted,
+                    }}
+                  >
+                    {recordedFrameStatus === "unavailable" ? "No recording at alarm time" : "Loading frame…"}
+                  </div>
+                )}
+                {canViewPlayback && (
+                  <button
+                    type="button"
+                    onClick={handleViewPlayback}
+                    title="Open recorded video (3 hours around the alarm), starting at the alarm time"
+                    style={{
+                      marginTop: 6,
+                      width: 200,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "6px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${ui.borderSoft}`,
+                      background: "rgba(0,229,255,0.10)",
+                      color: "#00E5FF",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: 0.3,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ▶ View Playback
+                  </button>
+                )}
               </div>
             </>
           )}

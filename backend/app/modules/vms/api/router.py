@@ -83,6 +83,7 @@ from ..services import (
     get_stream_service,
 )
 from ..services.event_service import event_broadcaster
+from ..services.native_camera_service import NativeCameraService, is_native_provider
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,58 @@ async def get_camera_catalog_counts(
     claims: dict = Depends(get_current_user_claims),
 ):
     return await cameras_service.get_catalog_counts(provider=provider, config_id=config_id)
+
+
+# NOTE: must stay registered before any "/cameras/{camera_id}" route.
+@router.get("/cameras/managed")
+async def list_managed_cameras(
+    provider_id: Optional[str] = Query(default=None, description="Provider name (e.g. i2v, milestone)"),
+    include_deselected: bool = Query(default=False),
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """List cameras stored in the database. Never contacts the provider."""
+    _require_admin(claims)
+    return await cameras_service.list_managed_cameras(
+        provider_id=provider_id,
+        include_deselected=include_deselected,
+    )
+
+
+@router.get("/cameras/{camera_id}/delete-impact")
+async def get_camera_delete_impact(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    _require_admin(claims)
+    camera_uuid = _parse_camera_uuid(camera_id)
+    impact = await cameras_service.get_delete_impact(camera_uuid)
+    if impact is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    return impact
+
+
+@router.delete("/cameras/{camera_id}")
+async def hard_delete_camera(
+    camera_id: str,
+    cameras_service: CameraService = Depends(get_camera_service_dep),
+    claims: dict = Depends(get_current_user_claims),
+):
+    """Permanently delete a camera, its Asset, and all of its alerts/snapshots/exports."""
+    _require_admin(claims)
+    camera_uuid = _parse_camera_uuid(camera_id)
+    try:
+        result = await cameras_service.hard_delete_camera(
+            camera_uuid, actor=str(session_user_id(claims))
+        )
+    except Exception as exc:
+        logger.error("Failed to delete camera %s: %s", camera_id, exc)
+        raise HTTPException(status_code=500, detail="Failed to delete camera")
+    if result is None:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    audit.log("vms.camera_hard_delete", "camera", camera_id, result)
+    return result
 
 
 @router.post("/cameras/{camera_id}/select")
@@ -444,6 +497,9 @@ async def create_webrtc_session(
         raise HTTPException(status_code=404, detail="Managed camera not found")
 
     stream_service = get_stream_service()
+    if is_native_provider(camera.provider):
+        # Native paths are lost when MediaMTX restarts; re-add if missing (never overwrites).
+        await NativeCameraService(cameras_service.db).ensure_path_by_id(camera_uuid)
     return await stream_service.create_webrtc_session(camera_id)
 
 

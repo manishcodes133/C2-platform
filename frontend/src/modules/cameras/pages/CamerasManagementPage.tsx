@@ -543,11 +543,17 @@ import {
   CheckCircle2,
   Copy,
   MapPin,
+  Pencil,
+  PlayCircle,
+  Plus,
   RefreshCw,
   Search,
+  Trash2,
+  Wifi,
   X,
   XCircle,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -556,22 +562,85 @@ import { useTheme } from "../../../context/ThemeContext";
 
 import {
   type VMSCamera,
-  type VMSCameraCatalogCounts,
   vmsCameraCatalog,
-  vmsCameraCatalogCounts,
   vmsDeselectCamera,
+  vmsListManagedCameras,
+  vmsSelectCamera,
   vmsSelectCameraFromCatalog,
   vmsSyncCameras,
 } from "../../vms/api";
+
+import CameraDeleteModal, {
+  type CameraDeleteTarget,
+} from "../../vms/components/CameraDeleteModal";
+
+import {
+  type CameraRow,
+  type ManagedFilter,
+  NOT_IN_PROVIDER,
+  PROVIDER_UNAVAILABLE,
+  countCameraRows,
+  filterCameraRows,
+  formatCoordinates,
+  mergeCameraRows,
+  nativeCameraRows,
+} from "../utils/cameraRows";
+
+import AddNativeCameraModal from "../components/AddNativeCameraModal";
+import {
+  listNativeCameras,
+  nativeErrorMessage,
+  testNativeCamera,
+} from "../api/nativeCameras";
+import {
+  NATIVE_SOURCE_LABEL,
+  nativeConnectionLabel,
+} from "../../vms/utils/nativeProviders";
 
 import {
   listVMSConfigurations,
   type VMSConfiguration,
 } from "../../../api/vmsConfig";
 
-type ManagedFilter = "all" | "managed" | "unmanaged";
-
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
+
+/** Catalog API max page size; the full catalog is merged client-side. */
+const CATALOG_FETCH_PAGE_SIZE = 500;
+
+const getErrorMessage = (err: unknown, fallback: string): string => {
+  const detail = (err as any)?.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  return err instanceof Error ? err.message : fallback;
+};
+
+const formatDate = (value?: string | null): string => {
+  if (!value) return "-";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "-" : d.toLocaleString();
+};
+
+/** Load every catalog page (the merged table filters and paginates client-side). */
+const fetchFullCatalog = async (params: {
+  provider?: string;
+  config_id?: string;
+}): Promise<{ items: VMSCamera[]; synchronized: boolean }> => {
+  const items: VMSCamera[] = [];
+  let synchronized = true;
+  for (let page = 1; ; page++) {
+    const res = await vmsCameraCatalog({
+      ...params,
+      page,
+      page_size: CATALOG_FETCH_PAGE_SIZE,
+    });
+    const pageItems = res.data.items || [];
+    synchronized = res.data.is_synchronized !== false;
+    items.push(...pageItems);
+    if (!pageItems.length || items.length >= (res.data.total || 0)) {
+      break;
+    }
+  }
+  return { items, synchronized };
+};
 
 /*
  * Default map position.
@@ -589,48 +658,20 @@ type CameraLocation = {
   longitude: number;
 };
 
-/*
- * Safely get latitude from different possible API shapes.
- *
- * Your VMSCamera currently appears to use:
- *   lat
- *   lon
- *
- * This also supports:
- *   latitude
- *   longitude
- */
-const getCameraLatitude = (camera: VMSCamera): number | null => {
-  const value = (camera as any).lat ?? (camera as any).latitude;
-
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
-    return null;
-  }
-
-  const parsed = Number(value);
-
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const getCameraLongitude = (camera: VMSCamera): number | null => {
-  const value = (camera as any).lon ?? (camera as any).longitude;
-
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
-    return null;
-  }
-
-  const parsed = Number(value);
-
-  return Number.isFinite(parsed) ? parsed : null;
-};
+/** Row action button style for C2-native camera actions. */
+const nativeActionStyle = (theme: any, disabled: boolean): React.CSSProperties => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 5,
+  borderRadius: 8,
+  border: `1px solid ${theme.colors.border}`,
+  background: "rgba(0,229,255,0.08)",
+  color: theme.colors.primary,
+  padding: "6px 10px",
+  cursor: disabled ? "not-allowed" : "pointer",
+  opacity: disabled ? 0.55 : 1,
+  whiteSpace: "nowrap",
+});
 
 const isValidLatitude = (value: number) =>
   Number.isFinite(value) && value >= -90 && value <= 90;
@@ -647,13 +688,22 @@ export default function CamerasManagementPage() {
    * ============================================================
    */
 
-  const [items, setItems] = useState<VMSCamera[]>([]);
+  /*
+   * One row per camera: provider catalog merged with database records.
+   */
+  const [rows, setRows] = useState<CameraRow[]>([]);
 
-  const [counts, setCounts] =
-    useState<VMSCameraCatalogCounts>({
-      provider_cameras: 0,
-      managed_cameras: 0,
-    });
+  const [deleteTarget, setDeleteTarget] =
+    useState<CameraDeleteTarget | null>(null);
+
+  /*
+   * C2-native cameras: add/edit modal and per-row test results.
+   */
+  const navigate = useNavigate();
+  const [nativeModalOpen, setNativeModalOpen] = useState(false);
+  const [editNativeId, setEditNativeId] = useState<string | null>(null);
+  const [nativeNotice, setNativeNotice] =
+    useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [configs, setConfigs] =
     useState<VMSConfiguration[]>([]);
@@ -679,9 +729,6 @@ export default function CamerasManagementPage() {
   const [pageSize, setPageSize] =
     useState(50);
 
-  const [total, setTotal] =
-    useState(0);
-
   const [search, setSearch] =
     useState("");
 
@@ -704,7 +751,7 @@ export default function CamerasManagementPage() {
     useState(false);
 
   const [locationCamera, setLocationCamera] =
-    useState<VMSCamera | null>(null);
+    useState<CameraRow | null>(null);
 
   const [selectedLocation, setSelectedLocation] =
     useState<CameraLocation | null>(null);
@@ -735,14 +782,45 @@ export default function CamerasManagementPage() {
    * ============================================================
    */
 
+  const counts = useMemo(
+    () => countCameraRows(rows),
+    [rows]
+  );
+
+  const filteredRows = useMemo(
+    () =>
+      filterCameraRows(rows, {
+        search,
+        status: statusFilter,
+        managed: managedFilter,
+      }),
+    [rows, search, statusFilter, managedFilter]
+  );
+
   const totalPages = useMemo(
     () =>
       Math.max(
         1,
-        Math.ceil(total / pageSize)
+        Math.ceil(filteredRows.length / pageSize)
       ),
-    [total, pageSize]
+    [filteredRows.length, pageSize]
   );
+
+  const pagedRows = useMemo(
+    () =>
+      filteredRows.slice(
+        (page - 1) * pageSize,
+        page * pageSize
+      ),
+    [filteredRows, page, pageSize]
+  );
+
+  // Keep the current page valid when rows disappear (delete, filters).
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   /*
    * ============================================================
@@ -775,78 +853,74 @@ export default function CamerasManagementPage() {
    * ============================================================
    */
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  /*
+   * Loads the provider catalog and the database cameras and merges them.
+   * Search, filters and pagination are applied client-side to the merged list.
+   * Only the latest request may update state (avoids stale overwrites).
+   * `quiet` reloads without the full-table loading state (after row actions).
+   */
+  const fetchSeqRef = useRef(0);
+
+  const fetchData = useCallback(async (quiet = false) => {
+    const seq = ++fetchSeqRef.current;
+
+    if (!quiet) {
+      setLoading(true);
+    }
     setError(null);
 
     try {
-      const isSelected =
-        managedFilter === "all"
-          ? undefined
-          : managedFilter === "managed";
-
-      const configId =
-        selectedConfig?.id;
-
-      const [
-        catalogRes,
-        countsRes,
-      ] = await Promise.all([
-        vmsCameraCatalog({
-          page,
-          page_size: pageSize,
-          search:
-            search.trim() || undefined,
+      const [catalog, dbRes, nativeRes] = await Promise.all([
+        fetchFullCatalog({
           provider:
             providerFilter || undefined,
           config_id:
-            configId,
-          status:
-            statusFilter || undefined,
-          is_selected:
-            isSelected,
+            selectedConfig?.id,
         }),
 
-        vmsCameraCatalogCounts({
-          provider:
-            providerFilter || undefined,
-          config_id:
-            configId,
-        }),
+        vmsListManagedCameras(
+          providerFilter || undefined,
+          true
+        ),
+
+        // Native cameras have no VMS catalog; a failure here must not hide VMS cameras.
+        listNativeCameras().catch(() => ({ data: [] })),
       ]);
 
-      setItems(
-        catalogRes.data.items || []
-      );
+      if (seq !== fetchSeqRef.current) {
+        return;
+      }
 
-      setTotal(
-        catalogRes.data.total || 0
-      );
-
-      setCounts(
-        countsRes.data
+      setRows(
+        [
+          ...mergeCameraRows(
+            catalog.items,
+            dbRes.data || [],
+            catalog.synchronized
+          ),
+          ...nativeCameraRows(nativeRes.data || []),
+        ].sort((a, b) => a.name.localeCompare(b.name))
       );
 
       setIsSynchronized(
-        catalogRes.data
-          .is_synchronized !== false
+        catalog.synchronized
       );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load camera catalog"
-      );
+      if (seq === fetchSeqRef.current) {
+        setError(
+          getErrorMessage(
+            err,
+            "Failed to load cameras"
+          )
+        );
+      }
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [
-    managedFilter,
-    page,
-    pageSize,
     providerFilter,
-    search,
-    statusFilter,
     selectedConfig,
   ]);
 
@@ -964,157 +1038,160 @@ export default function CamerasManagementPage() {
    * ============================================================
    */
 
+  /*
+   * VMS configuration used for select-from-catalog: the row's own
+   * configuration first, then the provider's (enabled first).
+   */
+  const findConfigForRow = useCallback(
+    (row: CameraRow) => {
+      if (row.configId) {
+        const byId = configs.find(
+          (c) => c.id === row.configId
+        );
+
+        if (byId) {
+          return byId;
+        }
+      }
+
+      const provider =
+        row.provider || providerFilter;
+
+      return (
+        configs.find(
+          (c) =>
+            c.provider === provider &&
+            c.is_enabled
+        ) ||
+        configs.find(
+          (c) => c.provider === provider
+        ) ||
+        null
+      );
+    },
+    [configs, providerFilter]
+  );
+
+  /*
+   * Select / deselect one camera with the existing APIs:
+   * - camera in provider catalog -> select-from-catalog
+   *   (creates the DB row, or re-selects the existing one)
+   * - database-only camera       -> POST /cameras/{id}/select
+   * - deselect                   -> DELETE /cameras/{id}/select
+   */
+  const applySelection = useCallback(
+    async (
+      row: CameraRow,
+      shouldSelect: boolean
+    ) => {
+      if (!shouldSelect) {
+        if (row.dbId) {
+          await vmsDeselectCamera(row.dbId);
+        }
+
+        return;
+      }
+
+      if (row.catalogCamera) {
+        const cfg = findConfigForRow(row);
+
+        if (!cfg) {
+          throw new Error(
+            `No active VMS configuration found for provider ${row.provider}`
+          );
+        }
+
+        await vmsSelectCameraFromCatalog(
+          cfg.id,
+          row.externalId,
+          row.catalogCamera
+        );
+
+        return;
+      }
+
+      if (row.dbId) {
+        await vmsSelectCamera(row.dbId);
+      }
+    },
+    [findConfigForRow]
+  );
+
+  /*
+   * Apply a selection change to one or more rows, then
+   * reload the merged list (counts update with it).
+   */
   const updateSelection =
     useCallback(
       async (
-        cameraId: string,
+        targets: CameraRow[],
         shouldSelect: boolean
       ) => {
-        const camera = items.find(
-          (item) =>
-            item.id === cameraId ||
-            item.provider_camera_id ===
-              cameraId
+        const pending = targets.filter(
+          (row) => !updatingIds.has(row.key)
         );
 
-        if (!camera) {
+        if (!pending.length) {
           return;
         }
 
-        const identifier = camera.id || cameraId;
-        if (updatingIds.has(identifier) || (camera.provider_camera_id && updatingIds.has(camera.provider_camera_id))) {
-          return;
-        }
-
-        setUpdatingIds(
-          (prev) => {
-            const next = new Set(prev);
-            next.add(identifier);
-            if (camera.provider_camera_id) {
-              next.add(camera.provider_camera_id);
-            }
-            return next;
-          }
+        const keys = pending.map(
+          (row) => row.key
         );
+
+        setUpdatingIds((prev) => {
+          const next = new Set(prev);
+          keys.forEach((k) => next.add(k));
+          return next;
+        });
 
         setError(null);
 
         try {
-          if (shouldSelect) {
-            const camProvider =
-              camera.provider ||
-              providerFilter;
-
-            const cfg =
-              configs.find(
-                (c) =>
-                  c.provider ===
-                    camProvider &&
-                  c.is_enabled
-              ) ||
-              configs.find(
-                (c) =>
-                  c.provider ===
-                    camProvider
-              );
-
-            if (!cfg) {
-              throw new Error(
-                `No active VMS configuration found for provider ${camProvider}`
-              );
-            }
-
-            const res = await vmsSelectCameraFromCatalog(
-              cfg.id,
-              camera.provider_camera_id ||
-                camera.id,
-              camera
+          const results =
+            await Promise.allSettled(
+              pending.map((row) =>
+                applySelection(
+                  row,
+                  shouldSelect
+                )
+              )
             );
 
-            const selectedCamera = res.data;
-            setItems((prev) =>
-              prev.map((c) => {
-                if (
-                  c.id === camera.id ||
-                  (camera.provider_camera_id && c.provider_camera_id === camera.provider_camera_id)
-                ) {
-                  return {
-                    ...c,
-                    ...selectedCamera,
-                    id: selectedCamera?.id || c.id,
-                    is_selected: true,
-                  };
-                }
-                return c;
-              })
+          const failed = results.filter(
+            (r): r is PromiseRejectedResult =>
+              r.status === "rejected"
+          );
+
+          await fetchData(true);
+
+          if (failed.length) {
+            const reason = getErrorMessage(
+              failed[0].reason,
+              "Failed to update camera selection"
             );
 
-            setCounts((prev) => ({
-              ...prev,
-              managed_cameras: prev.managed_cameras + 1,
-            }));
-          } else {
-            await vmsDeselectCamera(
-              camera.id
+            setError(
+              failed.length === 1
+                ? reason
+                : `${failed.length} of ${pending.length} cameras could not be ${
+                    shouldSelect
+                      ? "selected"
+                      : "deselected"
+                  }: ${reason}`
             );
-
-            setItems((prev) =>
-              prev.map((c) => {
-                if (
-                  c.id === camera.id ||
-                  (camera.provider_camera_id && c.provider_camera_id === camera.provider_camera_id)
-                ) {
-                  return {
-                    ...c,
-                    is_selected: false,
-                  };
-                }
-                return c;
-              })
-            );
-
-            setCounts((prev) => ({
-              ...prev,
-              managed_cameras: Math.max(0, prev.managed_cameras - 1),
-            }));
           }
-
-          // Silently sync latest counts in background without showing full table spinner
-          vmsCameraCatalogCounts({
-            provider: providerFilter || undefined,
-            config_id: selectedConfig?.id,
-          })
-            .then((res) => {
-              if (res.data) setCounts(res.data);
-            })
-            .catch(() => {});
-        } catch (err) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to update camera selection"
-          );
         } finally {
-          setUpdatingIds(
-            (prev) => {
-              const next =
-                new Set(prev);
-
-              next.delete(identifier);
-              if (camera.provider_camera_id) {
-                next.delete(camera.provider_camera_id);
-              }
-
-              return next;
-            }
-          );
+          setUpdatingIds((prev) => {
+            const next = new Set(prev);
+            keys.forEach((k) => next.delete(k));
+            return next;
+          });
         }
       },
       [
-        items,
-        configs,
-        providerFilter,
-        selectedConfig,
+        applySelection,
+        fetchData,
         updatingIds,
       ]
     );
@@ -1126,121 +1203,16 @@ export default function CamerasManagementPage() {
    */
 
   const handleSelectAllVisible =
-    useCallback(async () => {
-      const candidates = items.filter(
-        (cam) => !cam.is_selected
-      );
-
-      if (candidates.length === 0) {
-        return;
-      }
-
-      const ids = candidates.map(
-        (c) =>
-          c.provider_camera_id || c.id
-      );
-
-      setError(null);
-      setUpdatingIds((prev) => {
-        const next = new Set(prev);
-        ids.forEach((id) => next.add(id));
-        return next;
-      });
-
-      try {
-        const updatedMap = new Map<string, VMSCamera>();
-
-        await Promise.all(
-          candidates.map(
-            async (camera) => {
-              const camProvider =
-                camera.provider ||
-                providerFilter;
-
-              const cfg =
-                configs.find(
-                  (c) =>
-                    c.provider ===
-                      camProvider &&
-                    c.is_enabled
-                ) ||
-                configs.find(
-                  (c) =>
-                    c.provider ===
-                      camProvider
-                );
-
-              if (!cfg) {
-                throw new Error(
-                  `No active VMS configuration found for provider ${camProvider}`
-                );
-              }
-
-              const res = await vmsSelectCameraFromCatalog(
-                cfg.id,
-                camera.provider_camera_id ||
-                  camera.id,
-                camera
-              );
-              if (res.data) {
-                updatedMap.set(camera.id, res.data);
-                if (camera.provider_camera_id) {
-                  updatedMap.set(camera.provider_camera_id, res.data);
-                }
-              }
-            }
-          )
-        );
-
-        setItems((prev) =>
-          prev.map((c) => {
-            const updated =
-              updatedMap.get(c.id) ||
-              (c.provider_camera_id ? updatedMap.get(c.provider_camera_id) : undefined);
-            if (updated) {
-              return {
-                ...c,
-                ...updated,
-                id: updated.id || c.id,
-                is_selected: true,
-              };
-            }
-            return c;
-          })
-        );
-
-        setCounts((prev) => ({
-          ...prev,
-          managed_cameras: prev.managed_cameras + candidates.length,
-        }));
-
-        vmsCameraCatalogCounts({
-          provider: providerFilter || undefined,
-          config_id: selectedConfig?.id,
-        })
-          .then((res) => {
-            if (res.data) setCounts(res.data);
-          })
-          .catch(() => {});
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to select visible cameras"
-        );
-      } finally {
-        setUpdatingIds((prev) => {
-          const next = new Set(prev);
-          ids.forEach((id) => next.delete(id));
-          return next;
-        });
-      }
-    }, [
-      items,
-      configs,
-      providerFilter,
-      selectedConfig,
-    ]);
+    useCallback(
+      () =>
+        updateSelection(
+          pagedRows.filter(
+            (row) => !row.isSelected
+          ),
+          true
+        ),
+      [pagedRows, updateSelection]
+    );
 
   /*
    * ============================================================
@@ -1249,81 +1221,18 @@ export default function CamerasManagementPage() {
    */
 
   const handleDeselectAllVisible =
-    useCallback(async () => {
-      const candidates =
-        items.filter(
-          (cam) =>
-            cam.is_selected
-        );
-
-      if (!candidates.length) {
-        return;
-      }
-
-      const ids =
-        candidates.map(
-          (c) => c.id
-        );
-
-      setError(null);
-      setUpdatingIds((prev) => {
-        const next = new Set(prev);
-        ids.forEach((id) => next.add(id));
-        return next;
-      });
-
-      try {
-        await Promise.all(
-          ids.map(
-            (id) =>
-              vmsDeselectCamera(id)
-          )
-        );
-
-        const deselectSet = new Set(ids);
-        setItems((prev) =>
-          prev.map((c) => {
-            if (deselectSet.has(c.id)) {
-              return {
-                ...c,
-                is_selected: false,
-              };
-            }
-            return c;
-          })
-        );
-
-        setCounts((prev) => ({
-          ...prev,
-          managed_cameras: Math.max(0, prev.managed_cameras - candidates.length),
-        }));
-
-        vmsCameraCatalogCounts({
-          provider: providerFilter || undefined,
-          config_id: selectedConfig?.id,
-        })
-          .then((res) => {
-            if (res.data) setCounts(res.data);
-          })
-          .catch(() => {});
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to deselect visible cameras"
-        );
-      } finally {
-        setUpdatingIds((prev) => {
-          const next = new Set(prev);
-          ids.forEach((id) => next.delete(id));
-          return next;
-        });
-      }
-    }, [
-      items,
-      selectedConfig,
-      providerFilter,
-    ]);
+    useCallback(
+      () =>
+        updateSelection(
+          pagedRows.filter(
+            (row) =>
+              row.isSelected &&
+              row.dbId !== null
+          ),
+          false
+        ),
+      [pagedRows, updateSelection]
+    );
 
   /*
    * ============================================================
@@ -1331,22 +1240,53 @@ export default function CamerasManagementPage() {
    * ============================================================
    */
 
+  /*
+   * Test a native camera's stream (real RTSP check on the backend) and
+   * refresh its measured connection state.
+   */
+  const handleTestNative = useCallback(
+    async (row: CameraRow) => {
+      if (!row.dbId) return;
+      setUpdatingIds((prev) => new Set(prev).add(row.key));
+      setNativeNotice(null);
+      try {
+        const { data } = await testNativeCamera(row.dbId);
+        setNativeNotice({
+          kind: data.ok ? "ok" : "error",
+          text: `${row.name}: ${data.ok ? `stream reachable (${data.connection_state})` : data.message}`,
+        });
+        await fetchData(true);
+      } catch (err) {
+        setNativeNotice({
+          kind: "error",
+          text: `${row.name}: ${nativeErrorMessage(err, "connection test failed")}`,
+        });
+      } finally {
+        setUpdatingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(row.key);
+          return next;
+        });
+      }
+    },
+    [fetchData]
+  );
+
   const openLocationPicker =
     useCallback(
-      (camera: VMSCamera) => {
+      (camera: CameraRow) => {
+        // Location is stored on the database record.
+        if (!camera.dbId) {
+          return;
+        }
+
         setLocationCamera(
           camera
         );
 
-        const lat =
-          getCameraLatitude(
-            camera
-          );
+        const lat = camera.lat;
 
-        const lon =
-          getCameraLongitude(
-            camera
-          );
+        const lon = camera.lon;
 
         if (
           lat !== null &&
@@ -1777,7 +1717,7 @@ export default function CamerasManagementPage() {
   const handleSaveLocation =
     useCallback(async () => {
       if (
-        !locationCamera
+        !locationCamera?.dbId
       ) {
         return;
       }
@@ -1831,7 +1771,7 @@ export default function CamerasManagementPage() {
       try {
         const response =
           await fetch(
-            `/api/vms/cameras/${locationCamera.id}/location`,
+            `/api/vms/cameras/${locationCamera.dbId}/location`,
             {
               method: "PATCH",
               headers: {
@@ -1878,7 +1818,7 @@ export default function CamerasManagementPage() {
          */
         closeLocationPicker();
 
-        await fetchData();
+        await fetchData(true);
       } catch (err) {
         setLocationError(
           err instanceof Error
@@ -1960,7 +1900,7 @@ export default function CamerasManagementPage() {
             }}
           >
             Provider Cameras:{" "}
-            {counts.provider_cameras}
+            {counts.provider}
           </div>
 
           <div
@@ -1971,7 +1911,18 @@ export default function CamerasManagementPage() {
             }}
           >
             Managed Cameras:{" "}
-            {counts.managed_cameras}
+            {counts.managed}
+          </div>
+
+          <div
+            style={{
+              fontWeight: 600,
+              color:
+                theme.colors.textPrimary,
+            }}
+          >
+            In Database:{" "}
+            {counts.database}
           </div>
 
           <div
@@ -1981,6 +1932,29 @@ export default function CamerasManagementPage() {
               gap: 8,
             }}
           >
+            <button
+              type="button"
+              onClick={() => {
+                setEditNativeId(null);
+                setNativeModalOpen(true);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: 8,
+                border: `1px solid ${theme.colors.primary}`,
+                background: "rgba(0,229,255,0.12)",
+                color: theme.colors.primary,
+                padding: "8px 12px",
+                cursor: "pointer",
+                fontWeight: 600,
+              }}
+            >
+              <Plus size={14} />
+              Add Camera
+            </button>
+
             <button
               type="button"
               onClick={handleSync}
@@ -2247,6 +2221,14 @@ export default function CamerasManagementPage() {
               <option value="inactive">
                 inactive
               </option>
+
+              <option value={NOT_IN_PROVIDER}>
+                {NOT_IN_PROVIDER}
+              </option>
+
+              <option value={PROVIDER_UNAVAILABLE}>
+                {PROVIDER_UNAVAILABLE}
+              </option>
             </select>
           </label>
 
@@ -2296,6 +2278,10 @@ export default function CamerasManagementPage() {
 
               <option value="unmanaged">
                 Unmanaged
+              </option>
+
+              <option value="deselected">
+                Deselected (in database)
               </option>
             </select>
           </label>
@@ -2455,6 +2441,51 @@ export default function CamerasManagementPage() {
           </div>
         ) : null}
 
+        {nativeNotice ? (
+          <div
+            role={nativeNotice.kind === "error" ? "alert" : "status"}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              color: nativeNotice.kind === "ok" ? "#16a34a" : "#ef4444",
+              fontSize: 13,
+            }}
+          >
+            <span>{nativeNotice.text}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setNativeNotice(null)}
+              style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ) : null}
+
+        {!loading && !isSynchronized ? (
+          <div
+            style={{
+              border:
+                "1px solid rgba(234,179,8,0.4)",
+              background:
+                "rgba(234,179,8,0.1)",
+              color: "#ca8a04",
+              borderRadius: 8,
+              padding: "8px 12px",
+              fontSize: 13,
+            }}
+          >
+            Provider is unavailable.
+            Cameras already saved in the
+            database are still listed below.
+            Click Sync Cameras to refresh
+            the provider catalog.
+          </div>
+        ) : null}
+
         {/* =====================================================
             CAMERA TABLE
         ====================================================== */}
@@ -2540,7 +2571,25 @@ export default function CamerasManagementPage() {
                       "10px 8px",
                   }}
                 >
-                  Action
+                  Alerts
+                </th>
+
+                <th
+                  style={{
+                    padding:
+                      "10px 8px",
+                  }}
+                >
+                  Added
+                </th>
+
+                <th
+                  style={{
+                    padding:
+                      "10px 8px",
+                  }}
+                >
+                  Actions
                 </th>
               </tr>
             </thead>
@@ -2549,7 +2598,7 @@ export default function CamerasManagementPage() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     style={{
                       padding:
                         "18px 8px",
@@ -2560,30 +2609,11 @@ export default function CamerasManagementPage() {
                     Loading cameras...
                   </td>
                 </tr>
-              ) : !isSynchronized ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    style={{
-                      padding:
-                        "18px 8px",
-                      color:
-                        theme.colors.textSecondary,
-                      textAlign:
-                        "center",
-                    }}
-                  >
-                    Provider catalog is
-                    unavailable. Click
-                    Sync Cameras to
-                    refresh the catalog.
-                  </td>
-                </tr>
-              ) : items.length ===
+              ) : pagedRows.length ===
                 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     style={{
                       padding:
                         "18px 8px",
@@ -2595,37 +2625,30 @@ export default function CamerasManagementPage() {
                   </td>
                 </tr>
               ) : (
-                items.map(
+                pagedRows.map(
                   (camera) => {
                     const selected =
-                      Boolean(
-                        camera.is_selected
-                      );
+                      camera.isSelected;
 
                     const busy =
                       updatingIds.has(
-                        camera.id
+                        camera.key
                       );
 
-                    const lat =
-                      getCameraLatitude(
-                        camera
-                      );
-
-                    const lon =
-                      getCameraLongitude(
-                        camera
-                      );
+                    const inDatabase =
+                      camera.dbId !== null;
 
                     const hasLocation =
-                    camera.lat != null &&
-                    camera.lon != null 
-                    // !(Number(camera.lat) === 0 && Number(camera.lon) === 0);
+                      camera.lat !== null &&
+                      camera.lon !== null;
+
+                    const notInProvider =
+                      !camera.inProvider;
 
                     return (
                       <tr
                         key={
-                          camera.id
+                          camera.key
                         }
                         style={{
                           borderBottom:
@@ -2673,9 +2696,14 @@ export default function CamerasManagementPage() {
                           }}
                         >
                           {
-                            camera.provider_camera_id ||
+                            camera.externalId ||
                             "-"
                           }
+                          {camera.isNative && camera.ipAddress && (
+                            <div style={{ fontSize: 11, color: theme.colors.textMuted, fontFamily: "monospace" }}>
+                              {camera.ipAddress}
+                            </div>
+                          )}
                         </td>
 
                         <td
@@ -2686,16 +2714,46 @@ export default function CamerasManagementPage() {
                               theme.colors.textSecondary,
                           }}
                         >
-                          {
+                          {camera.isNative ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <span
+                                style={{
+                                  border: `1px solid ${theme.colors.primary}`,
+                                  color: theme.colors.primary,
+                                  background: "rgba(0,229,255,0.1)",
+                                  borderRadius: 999,
+                                  padding: "1px 8px",
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {NATIVE_SOURCE_LABEL}
+                              </span>
+                              <span style={{ fontSize: 11 }}>
+                                {nativeConnectionLabel(camera.provider)}
+                              </span>
+                            </span>
+                          ) : (
                             camera.provider ||
                             "-"
-                          }
+                          )}
                         </td>
 
                         <td
                           style={{
                             padding:
                               "10px 8px",
+                            color: camera.isNative
+                              ? camera.status === "streaming" || camera.status === "connected"
+                                ? "#16a34a"
+                                : camera.status === "offline"
+                                ? "#dc2626"
+                                : theme.colors.textSecondary
+                              : notInProvider
+                              ? "#ca8a04"
+                              : undefined,
+                            textTransform: camera.isNative ? "capitalize" : undefined,
                           }}
                         >
                           {
@@ -2740,17 +2798,20 @@ export default function CamerasManagementPage() {
                                 />
 
                                 <span>
-                                  {lat!.toFixed(
-                                    6
-                                  )},{" "}
-                                  {lon!.toFixed(
-                                    6
+                                  {formatCoordinates(
+                                    camera
                                   )}
                                 </span>
                               </div>
 
                               <button
                                 type="button"
+                                disabled={!inDatabase}
+                                title={
+                                  inDatabase
+                                    ? undefined
+                                    : "Select the camera first"
+                                }
                                 onClick={() =>
                                   openLocationPicker(
                                     camera
@@ -2770,7 +2831,11 @@ export default function CamerasManagementPage() {
                                   padding:
                                     "4px 8px",
                                   cursor:
-                                    "pointer",
+                                    inDatabase
+                                      ? "pointer"
+                                      : "not-allowed",
+                                  opacity:
+                                    inDatabase ? 1 : 0.5,
                                   fontSize:
                                     11,
                                 }}
@@ -2781,6 +2846,12 @@ export default function CamerasManagementPage() {
                           ) : (
                             <button
                               type="button"
+                              disabled={!inDatabase}
+                              title={
+                                inDatabase
+                                  ? undefined
+                                  : "Select the camera first"
+                              }
                               onClick={() =>
                                 openLocationPicker(
                                   camera
@@ -2803,7 +2874,11 @@ export default function CamerasManagementPage() {
                                 padding:
                                   "5px 8px",
                                 cursor:
-                                  "pointer",
+                                  inDatabase
+                                    ? "pointer"
+                                    : "not-allowed",
+                                opacity:
+                                  inDatabase ? 1 : 0.5,
                                 fontSize:
                                   11,
                               }}
@@ -2835,13 +2910,83 @@ export default function CamerasManagementPage() {
                             : "No"}
                         </td>
 
-                        {/* ACTION */}
+                        {/* ALERTS */}
                         <td
                           style={{
                             padding:
                               "10px 8px",
                           }}
                         >
+                          {camera.eventCount ??
+                            "-"}
+                        </td>
+
+                        {/* ADDED */}
+                        <td
+                          style={{
+                            padding:
+                              "10px 8px",
+                            color:
+                              theme.colors.textSecondary,
+                            fontSize: 12,
+                          }}
+                        >
+                          {inDatabase
+                            ? formatDate(
+                                camera.createdAt
+                              )
+                            : "-"}
+                        </td>
+
+                        {/* ACTIONS */}
+                        <td
+                          style={{
+                            padding:
+                              "10px 8px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display:
+                                "inline-flex",
+                              gap: 6,
+                            }}
+                          >
+                          {camera.isNative && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy || !selected}
+                                title={selected ? "Open in Live View" : "Select the camera first"}
+                                onClick={() => navigate("/vms")}
+                                style={nativeActionStyle(theme, busy || !selected)}
+                              >
+                                <PlayCircle size={13} />
+                                View Live
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleTestNative(camera)}
+                                style={nativeActionStyle(theme, busy)}
+                              >
+                                <Wifi size={13} />
+                                Test
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditNativeId(camera.dbId);
+                                  setNativeModalOpen(true);
+                                }}
+                                style={nativeActionStyle(theme, busy)}
+                              >
+                                <Pencil size={13} />
+                                Edit
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             disabled={
@@ -2849,7 +2994,7 @@ export default function CamerasManagementPage() {
                             }
                             onClick={() =>
                               updateSelection(
-                                camera.id,
+                                [camera],
                                 !selected
                               )
                             }
@@ -2882,6 +3027,46 @@ export default function CamerasManagementPage() {
                               ? "Deselect"
                               : "Select"}
                           </button>
+
+                          {inDatabase ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  id: camera.dbId as string,
+                                  name: camera.name,
+                                  externalId:
+                                    camera.externalId,
+                                })
+                              }
+                              style={{
+                                display:
+                                  "inline-flex",
+                                alignItems:
+                                  "center",
+                                gap: 5,
+                                borderRadius: 8,
+                                border:
+                                  `1px solid ${theme.colors.border}`,
+                                background:
+                                  "rgba(239,68,68,0.1)",
+                                color: "#dc2626",
+                                padding:
+                                  "6px 10px",
+                                cursor: busy
+                                  ? "not-allowed"
+                                  : "pointer",
+                                opacity: busy
+                                  ? 0.7
+                                  : 1,
+                              }}
+                            >
+                              <Trash2 size={13} />
+                              Delete
+                            </button>
+                          ) : null}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2916,8 +3101,8 @@ export default function CamerasManagementPage() {
             }}
           >
             Showing{" "}
-            {items.length} of{" "}
-            {total} cameras
+            {pagedRows.length} of{" "}
+            {filteredRows.length} cameras
           </div>
 
           <div
@@ -3022,6 +3207,34 @@ export default function CamerasManagementPage() {
       </div>
 
       {/* =======================================================
+          DELETE CONFIRMATION
+      ======================================================== */}
+
+      <AddNativeCameraModal
+        open={nativeModalOpen}
+        editCameraId={editNativeId}
+        onClose={() => {
+          setNativeModalOpen(false);
+          setEditNativeId(null);
+        }}
+        onSaved={(saved) => {
+          setNativeModalOpen(false);
+          setEditNativeId(null);
+          setNativeNotice({
+            kind: "ok",
+            text: `${saved.name} saved and registered (${saved.connection_state})`,
+          });
+          fetchData(true);
+        }}
+      />
+
+      <CameraDeleteModal
+        camera={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={() => fetchData(true)}
+      />
+
+      {/* =======================================================
           LOCATION MODAL
       ======================================================== */}
 
@@ -3121,7 +3334,7 @@ export default function CamerasManagementPage() {
                     }{" "}
                     · ID{" "}
                     {
-                      locationCamera.provider_camera_id
+                      locationCamera.externalId
                     }
                   </div>
                 </div>

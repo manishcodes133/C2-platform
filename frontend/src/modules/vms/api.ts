@@ -43,6 +43,36 @@ export type VMSCameraCatalogCounts = {
   managed_cameras: number;
 };
 
+export type VMSManagedCamera = {
+  id: string;
+  name: string;
+  external_id: string;
+  provider: string;
+  asset_id: string | null;
+  is_selected: boolean;
+  location?: string | null;
+  created_at?: string | null;
+  vms_config_id?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  status?: string | null;
+  event_count: number;
+};
+
+export type VMSCameraDeleteImpact = {
+  events: number;
+  snapshots: number;
+  exports: number;
+  incidents: number;
+  /** Rows in the generic alerts table linked to the camera's asset (incl. SOP records). */
+  alerts: number;
+};
+
+export type VMSCameraHardDeleteResult = VMSCameraDeleteImpact & {
+  camera_id: string;
+  name: string;
+};
+
 export type VMSEvent = {
   id: string;
   type: string;
@@ -184,6 +214,20 @@ export const vmsDeselectCamera = (cameraId: string) =>
 
 export const vmsReplaceCameraSelection = (cameraIds: string[]) =>
   axios.put("/api/vms/cameras/selection", { camera_ids: cameraIds });
+
+export const vmsListManagedCameras = (providerId?: string, includeDeselected: boolean = false) =>
+  axios.get<VMSManagedCamera[]>("/api/vms/cameras/managed", {
+    params: {
+      provider_id: providerId || undefined,
+      include_deselected: includeDeselected,
+    },
+  });
+
+export const vmsGetCameraDeleteImpact = (cameraId: string) =>
+  axios.get<VMSCameraDeleteImpact>(`/api/vms/cameras/${cameraId}/delete-impact`);
+
+export const vmsHardDeleteCamera = (cameraId: string) =>
+  axios.delete<VMSCameraHardDeleteResult>(`/api/vms/cameras/${cameraId}`);
 
 export const vmsCamera = (cameraId: string) =>
   axios.get<VMSCamera>(`/api/vms/cameras/${cameraId}`);

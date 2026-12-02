@@ -20,7 +20,6 @@ MediaMTX API:
 """
 
 import logging
-import os
 from typing import Any, Optional
 from dataclasses import dataclass
 
@@ -93,7 +92,8 @@ class MediaMTXManager:
         """Get or create HTTP client."""
         from app.modules.vms.media_credentials import media_api_secret
         if self._client is None or self._client.is_closed:
-            secret = os.environ.get("MEDIAMTX_API_SECRET", "")
+            # Same source as the credential sent below (supports MEDIAMTX_API_SECRET_FILE).
+            secret = media_api_secret()
             if len(secret) < 32:
                 # media-authorize rejects short secrets, so every API call would return 401.
                 logger.error(
@@ -102,7 +102,7 @@ class MediaMTXManager:
                 )
             self._client = httpx.AsyncClient(
                 base_url=self.config.api_url,
-                auth=("c2-api", media_api_secret()),
+                auth=("c2-api", secret),
                 timeout=10.0,
             )
         return self._client
@@ -185,7 +185,7 @@ class MediaMTXManager:
                 return await self.update_path(name, source)
             else:
                 self._log_auth_failure(f"add_path {name}", response)
-                logger.error("Failed to add MediaMTX path: %s - %s", response.status_code, response.text)
+                logger.error("Failed to add MediaMTX path: %s - %s", response.status_code, sanitize_stream_url(response.text))
                 return False
                 
         except httpx.ConnectError as e:
@@ -346,8 +346,100 @@ class MediaMTXManager:
             logger.error(f"MediaMTX get_path error: {e}")
             return None
     
+    # ─── Path configuration (non-destructive helpers) ─────────────────────────
+    # Used by native-camera registration and restore. Unlike add_path, these
+    # never patch an existing path, so a working source is never overwritten.
+
+    async def add_path_if_absent(self, name: str, source: str) -> str:
+        """
+        Add a path only if it does not exist yet.
+
+        Returns "added", "exists" (left untouched - no patch) or "failed".
+        """
+        if not self.enabled:
+            return "failed"
+        path_config = {
+            "source": source,
+            "sourceProtocol": "tcp",
+            "sourceOnDemand": True,
+        }
+        if self.config.read_user:
+            path_config["readUser"] = self.config.read_user
+            path_config["readPass"] = self.config.read_pass
+        try:
+            client = await self._get_client()
+            response = await client.post(f"/v3/config/paths/add/{name}", json=path_config)
+        except Exception as exc:  # noqa: BLE001 - reported as "failed"
+            logger.error("MediaMTX add_path_if_absent error for path %s: %s", name, type(exc).__name__)
+            return "failed"
+        if response.status_code in (200, 201):
+            logger.info("MediaMTX path added: %s", name)
+            return "added"
+        if response.status_code == 400 and "already exists" in response.text.lower():
+            return "exists"
+        self._log_auth_failure(f"add_path_if_absent {name}", response)
+        logger.error("Failed to add MediaMTX path %s: status=%s", name, response.status_code)
+        return "failed"
+
+    async def get_path_config(self, name: str) -> Optional[dict]:
+        """
+        Configured path (GET /v3/config/paths/get). None if absent.
+
+        Raises MediaMTXError when MediaMTX cannot answer, so callers can tell
+        "absent" from "unknown" and avoid acting on an unknown state.
+        """
+        if not self.enabled:
+            raise MediaMTXError("MediaMTX is disabled")
+        try:
+            client = await self._get_client()
+            response = await client.get(f"/v3/config/paths/get/{name}")
+        except Exception as exc:  # noqa: BLE001
+            raise MediaMTXError(f"MediaMTX unreachable: {type(exc).__name__}") from None
+        if response.status_code == 404:
+            return None
+        if response.status_code != 200:
+            self._log_auth_failure(f"get_path_config {name}", response)
+            raise MediaMTXError(f"MediaMTX returned {response.status_code}")
+        return response.json()
+
+    async def list_path_configs(self) -> dict[str, Optional[str]]:
+        """
+        Configured paths as {name: source} (GET /v3/config/paths/list, all pages).
+
+        Sources may contain credentials: callers must never log them. Raises
+        MediaMTXError when the list cannot be read (never returns a partial or
+        empty result on failure).
+        """
+        if not self.enabled:
+            raise MediaMTXError("MediaMTX is disabled")
+        configs: dict[str, Optional[str]] = {}
+        page = 0
+        try:
+            client = await self._get_client()
+            while True:
+                response = await client.get(
+                    "/v3/config/paths/list", params={"page": page, "itemsPerPage": 100}
+                )
+                if response.status_code != 200:
+                    self._log_auth_failure("list_path_configs", response)
+                    raise MediaMTXError(f"MediaMTX returned {response.status_code}")
+                body = response.json()
+                for item in body.get("items", []):
+                    name = item.get("name")
+                    if name:
+                        source = item.get("source")
+                        configs[name] = source if isinstance(source, str) else None
+                page += 1
+                if page >= int(body.get("pageCount", 1) or 1):
+                    break
+        except MediaMTXError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise MediaMTXError(f"MediaMTX unreachable: {type(exc).__name__}") from None
+        return configs
+
     # ─── Stream URLs ──────────────────────────────────────────────────────────
-    
+
     def get_webrtc_url(self, path: str) -> str:
         """
         Get WebRTC stream URL for a path.

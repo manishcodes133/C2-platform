@@ -3886,15 +3886,6 @@ export default function AssetsManagementPage() {
                 <div style={{ color: theme.colors.success }}>{success}</div>
               )}
 
-              {['VMS', 'CAMERA', 'ACCESS_CONTROL'].includes(assetType) && (
-                <div className="admin-panel admin-table-scroll">
-                  <h2 className="admin-panel-heading">Registered {ASSET_TYPE_OPTIONS.find(option => option.value === assetType)?.label} assets</h2>
-                  <table><thead><tr><th>Name</th><th>Icon</th><th>Color</th></tr></thead>
-                    {/* <tbody>{filteredAssets.map(asset=><tr key={asset.id}><td>{asset.name}</td><AssetAppearanceCells asset={asset}/></tr>)} */}
-                    {/* {!filteredAssets.length && <tr><td colSpan={3}>No registered assets of this type.</td></tr>}</tbody> */}
-                  </table>
-                </div>
-              )}
               {assetType === "VMS" ? (
                 <VMSConfigurationsSection />
               ) : assetType === "CAMERA" ? (

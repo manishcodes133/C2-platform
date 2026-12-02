@@ -680,6 +680,7 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
   const [frequencyFilter, setFrequencyFilter] = useState<[number, number]>([10, 60000]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const unmountedRef = useRef(false);
   const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<Record<string, RFRecord>>({});
   const schedulerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -876,7 +877,18 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
   // ── WebSocket connection ───────────────────────────────────────────────────
   const connect = useCallback(() => {
-    if (wsRef.current) wsRef.current.close();
+    if (unmountedRef.current) return;
+    if (retryRef.current) {
+      clearTimeout(retryRef.current);
+      retryRef.current = null;
+    }
+    // Detach the old socket's handlers first: its onclose would otherwise
+    // schedule yet another reconnect and spawn duplicate sockets.
+    if (wsRef.current) {
+      const old = wsRef.current;
+      old.onopen = old.onmessage = old.onerror = old.onclose = null;
+      old.close();
+    }
     setWsStatus("connecting");
 
     const ws = new WebSocket(WS_URL);
@@ -988,19 +1000,27 @@ export function DFProvider({ children }: { children: React.ReactNode }) {
 
     ws.onerror = () => setWsStatus("offline");
     ws.onclose = () => {
+      if (unmountedRef.current || wsRef.current !== ws) return;
       setWsStatus("offline");
+      if (retryRef.current) clearTimeout(retryRef.current);
       retryRef.current = setTimeout(connect, 3000);
     };
   }, []);
 
   useEffect(() => {
+    unmountedRef.current = false;
     connect();
 
     // Start fixed interval scheduler (e.g., 500ms for 2 FPS)
     schedulerRef.current = setInterval(flush, 500);
 
     return () => {
-      wsRef.current?.close();
+      unmountedRef.current = true;
+      if (wsRef.current) {
+        const old = wsRef.current;
+        old.onopen = old.onmessage = old.onerror = old.onclose = null;
+        old.close();
+      }
       if (retryRef.current) clearTimeout(retryRef.current);
       if (schedulerRef.current) clearInterval(schedulerRef.current);
       Object.values(timeoutRefs.current).forEach((t) => clearTimeout(t));

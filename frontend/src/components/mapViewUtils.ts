@@ -49,6 +49,21 @@ export function isJammerAssetType(assetType?: string | null): boolean {
   return (assetType ?? "").trim().toUpperCase().includes("JAMMER");
 }
 
+/**
+ * Asset types shown on the DF Intelligence map: Direction Finder, APU, Jammer, Radar.
+ * APU / Jammer matching mirrors MapView's existing apuAssets / jammerAssets filters.
+ */
+export function isDfIntelligenceAssetType(assetType?: string | null): boolean {
+  const t = (assetType ?? "").trim().toUpperCase();
+  return (
+    t === "DIRECTION_FINDER" ||
+    t === "RADAR" ||
+    isJammerAssetType(t) ||
+    t.includes("APU") ||
+    t.includes("POSITIONER")
+  );
+}
+
 export function getAssetCircleRadiusMeters(asset: AssetRecord): number | null {
   if (typeof asset.circle_range_km === "number" && asset.circle_range_km > 0) {
     return asset.circle_range_km * 1000;
@@ -201,7 +216,10 @@ export function buildAssetIcon(settings: AssetTypeSettings, status: string, zoom
 
   // ── Camera markers get custom military CCTV/PTZ icons ─────────────────────
   const chosenIcon = (iconKey ?? "").trim().toUpperCase();
-  const normalizedType = chosenIcon && getRawIconSvg(chosenIcon) ? chosenIcon : "";
+  // Cameras with no icon chosen (e.g. ONVIF-discovered) still get the camera icon.
+  const assetTypeKey = (assetType ?? "").trim().toUpperCase();
+  const fallbackIcon = assetTypeKey.includes("CAMERA") ? "CAMERA" : "";
+  const normalizedType = chosenIcon && getRawIconSvg(chosenIcon) ? chosenIcon : fallbackIcon;
 
   if (normalizedType === "CAMERA") {
     const scale = 0.75 + (zoom - 10) * 0.07;

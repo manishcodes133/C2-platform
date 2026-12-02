@@ -25,8 +25,6 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Wifi,
-  WifiOff,
   Camera,
   Bell,
   Clock,
@@ -74,12 +72,14 @@ import {
 
 import { useVmsStore, GridLayout } from "../store/vmsStore";
 import CameraTile from "../components/CameraTile";
+import { openAlertPlayback } from "../utils/alertPlayback";
 import CameraTree from "../components/CameraTree";
 import PTZPanel from "../components/PTZPanel";
 import SnapshotDialog from "../components/SnapshotDialog";
 import BookmarkModal from "../components/BookmarkModal";
 import { useSnapshot, type SnapshotResult } from "../hooks/useSnapshot";
 import { useVMSWebSocket } from "../hooks/useVMSWebSocket";
+import { useMilestoneAlertFrame } from "../hooks/useMilestoneAlertFrame";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -172,7 +172,7 @@ export default function VMSDashboardPage() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   // WebSocket
-  const { events: wsEvents, connected: wsConnected } = useVMSWebSocket({ autoConnect: true });
+  const { events: wsEvents } = useVMSWebSocket({ autoConnect: true });
 
   // Sync state when store cameras update
   useEffect(() => {
@@ -232,11 +232,6 @@ export default function VMSDashboardPage() {
     });
     return counts;
   }, [incidents]);
-
-  const criticalIncidents = useMemo(
-    () => incidents.filter((i) => i.severity?.toLowerCase() === "critical").length,
-    [incidents]
-  );
 
   const onlineCameras = useMemo(
     () => cameras.filter((c) => c.status === "online").length,
@@ -379,15 +374,15 @@ export default function VMSDashboardPage() {
   );
 
   const handleOpenPlaybackForCam = useCallback(
-    (cameraId?: string) => {
+    (cameraId?: string, alertTime?: string, alertTitle?: string) => {
       if (!cameraId) return;
       const cam = cameras.find(
         (c) => c.id === cameraId || (c.provider_camera_id && c.provider_camera_id === cameraId)
       );
       const targetId = cam ? cam.id : cameraId;
-      if (targetId) {
-        useVmsStore.getState().openPlayback(targetId);
-      }
+      if (!targetId) return;
+      // From an alert: 3-hour window, playing from the alert time (shared with the Alerts page).
+      openAlertPlayback(targetId, alertTime, alertTitle);
     },
     [cameras]
   );
@@ -673,76 +668,6 @@ export default function VMSDashboardPage() {
 
           {/* ── Main content ── */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
-            {/* Live View Sub-header / Status Strip */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                padding: "8px 16px",
-                borderBottom: `1px solid ${theme.colors.border}`,
-                background: theme.colors.surface,
-                flexShrink: 0,
-              }}
-            >
-              {/* ── Compact Status Strip ── */}
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <StatusPill
-                  icon={<ShieldAlert size={10} />}
-                  label="INCIDENTS"
-                  value={incidents.length}
-                  color={incidents.length > 0 ? "#FF3B3B" : "#4F6B85"}
-                />
-                <StatusPill
-                  icon={<Zap size={10} />}
-                  label="CRITICAL"
-                  value={criticalIncidents}
-                  color={criticalIncidents > 0 ? "#FF3B3B" : "#4F6B85"}
-                  flash={criticalIncidents > 0}
-                />
-                <StatusPill
-                  icon={<Bell size={10} />}
-                  label="ALERTS"
-                  value={activeAlerts}
-                  color={activeAlerts > 0 ? "#FFB020" : "#4F6B85"}
-                />
-                <StatusPill
-                  icon={<Camera size={10} />}
-                  label="ONLINE"
-                  value={`${onlineCameras}/${cameras.length}`}
-                  color="#00FF9C"
-                />
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "3px 8px",
-                    borderRadius: 4,
-                    background: "rgba(0,0,0,0.15)",
-                    border: `1px solid ${theme.colors.border}`,
-                  }}
-                  title={wsConnected ? "WebSocket Connected" : "WebSocket Disconnected"}
-                >
-                  {wsConnected ? (
-                    <Wifi size={10} color="#00FF9C" />
-                  ) : (
-                    <WifiOff size={10} color="#FF3B3B" />
-                  )}
-                  <span
-                    style={{
-                      fontSize: 9,
-                      fontWeight: 700,
-                      color: wsConnected ? "#00FF9C" : "#FF3B3B",
-                      letterSpacing: 0.8,
-                    }}
-                  >
-                    {wsConnected ? "WS" : "DISC"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
             {/* ── Live Grid + Right Sidebar ── */}
             <div
               style={{
@@ -1154,7 +1079,9 @@ export default function VMSDashboardPage() {
                                           c.provider_camera_id === (evt as any).provider_camera_id))
                                   )}
                                   onOpenCamera={() => handleOpenCameraForCam(evt.camera_id)}
-                                  onOpenPlayback={() => handleOpenPlaybackForCam(evt.camera_id)}
+                                  onOpenPlayback={() =>
+                                    handleOpenPlaybackForCam(evt.camera_id, evt.timestamp, evt.title)
+                                  }
                                   onCreateIncident={() => handleCreateIncident(evt)}
                                   onAlertClick={() => handleAlertClickForCam(evt.camera_id)}
                                   onPreviewImage={setPreviewImage}
@@ -1460,43 +1387,6 @@ function IconBtn({
     >
       {icon}
     </button>
-  );
-}
-
-// ── StatusPill ───────────────────────────────────────────────────────────────
-
-function StatusPill({
-  icon,
-  label,
-  value,
-  color,
-  flash,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string | number;
-  color: string;
-  flash?: boolean;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 5,
-        padding: "3px 8px",
-        borderRadius: 4,
-        background: "rgba(0,0,0,0.15)",
-        border: `1px solid ${value !== 0 && value !== "0/0" ? `${color}30` : "rgba(255,255,255,0.06)"}`,
-        animation: flash ? "status-flash 1.5s ease-in-out infinite" : undefined,
-      }}
-    >
-      <span style={{ color }}>{icon}</span>
-      <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.1 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color }}>{value}</span>
-        <span style={{ fontSize: 7, color: "#4F6B85", letterSpacing: 0.8 }}>{label}</span>
-      </div>
-    </div>
   );
 }
 
@@ -1856,6 +1746,16 @@ const AlertCard = memo(function AlertCard({
     };
   }, [expanded, event, formattedTime, cameraDisplayName]);
 
+  // Milestone alarms carry no snapshot — capture one recorded frame at the alarm time.
+  const isMilestoneAlert =
+    String(camera?.provider || event.payload?.source || "").toLowerCase() === "milestone";
+  const needsRecordedFrame = expanded && isMilestoneAlert && details.images.length === 0;
+  const { frameUrl: recordedFrameUrl, status: recordedFrameStatus } = useMilestoneAlertFrame(
+    needsRecordedFrame ? camera?.id || event.camera_id || null : null,
+    event.payload?.alert_time || event.timestamp,
+    event.id,
+  );
+
   const renderEnvelopeItem = (label: string, val: any) => {
     if (
       val === null ||
@@ -1987,7 +1887,7 @@ const AlertCard = memo(function AlertCard({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "1fr 1fr",
+              gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
               gap: "6px 12px",
               marginBottom: 10,
             }}
@@ -2004,7 +1904,7 @@ const AlertCard = memo(function AlertCard({
           {details.showEventData && (
             <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 8 }}>
               <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>EVENT DATA</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 12px" }}>
                 {details.detectionAttributes.map((attr, idx) => (
                   <MetaItem key={`${attr.label}-${idx}`} label={attr.label.toUpperCase()} value={attr.value} theme={theme} />
                 ))}
@@ -2063,6 +1963,49 @@ const AlertCard = memo(function AlertCard({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Section 4b: Evidence — recorded frame for Milestone alarms (no snapshot from VMS) */}
+          {needsRecordedFrame && (
+            <div style={{ marginTop: 10, borderTop: `1px solid ${theme.colors.border}`, paddingTop: 8, marginBottom: 10 }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: color, marginBottom: 6, letterSpacing: 0.5 }}>EVIDENCE</div>
+              <div style={{ fontSize: 7, color: theme.colors.textMuted, marginBottom: 2 }}>Recorded Frame</div>
+              {recordedFrameStatus === "ready" && recordedFrameUrl ? (
+                <img
+                  src={recordedFrameUrl}
+                  alt="Recorded frame at alarm time"
+                  style={{
+                    width: 160,
+                    height: 90,
+                    objectFit: "cover",
+                    borderRadius: 4,
+                    border: `1px solid ${theme.colors.border}`,
+                    cursor: "pointer",
+                  }}
+                  onClick={() => onPreviewImage && onPreviewImage(recordedFrameUrl)}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 160,
+                    height: 90,
+                    borderRadius: 4,
+                    border: `1px dashed ${theme.colors.border}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 9,
+                    color: theme.colors.textMuted,
+                    textAlign: "center",
+                    padding: 6,
+                  }}
+                >
+                  {recordedFrameStatus === "unavailable"
+                    ? "No recording at alarm time"
+                    : "Loading frame…"}
+                </div>
+              )}
             </div>
           )}
 
@@ -2287,9 +2230,11 @@ function IncidentCard({
 
 function MetaItem({ label, value, theme }: { label: string; value: string; theme: any }) {
   return (
-    <div>
+    // minWidth 0 lets the grid cell shrink so long values ellipsize instead of overflowing the panel.
+    <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 8, color: theme.colors.textMuted, letterSpacing: 0.8 }}>{label}</div>
       <div
+        title={value}
         style={{
           fontSize: 10,
           fontWeight: 600,

@@ -18,7 +18,9 @@ export default function AdminWorkspace({children}: {children: ReactNode}) {
   const {pathname} = useLocation();
   const {theme} = useTheme();
   const {canPage} = useLicense();
-  if (!pathname.startsWith('/admin')) return <>{children}</>;
+  // /admin/alerts is the live alert dashboard (same as /operator/alerts), not an admin
+  // configuration page: render it full-height without the admin tab header/wrapper.
+  if (!pathname.startsWith('/admin') || pathname === '/admin/alerts') return <>{children}</>;
   const page = pages.find(p => p[0] === pathname) ?? pages.find(p => pathname.startsWith(p[0] + '/')) ?? pages[0];
   const tokens = {
     '--admin-surface': theme.colors.surface, '--admin-alt': theme.colors.surfaceAlt,

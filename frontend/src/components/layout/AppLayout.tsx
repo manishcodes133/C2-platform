@@ -40,8 +40,9 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   const isRadarRoute =
     location.pathname === "/operator/radar" ||
     location.pathname.startsWith("/operator/radar");
+  // Same AlertDashboard is mounted on both routes (admins reach /admin/alerts via the alert bell).
   const isAlertsRoute =
-    location.pathname === "/operator/alerts";
+    location.pathname === "/operator/alerts" || location.pathname === "/admin/alerts";
   const isVmsRoute = location.pathname.startsWith("/vms");
   const isSignalAnalyzerRoute = location.pathname === "/operator/signal-analyzer";
 

@@ -143,7 +143,8 @@ class TestRadarNormalizer(unittest.TestCase):
 
         # Target 1 validation
         t1 = normalized[0]
-        self.assertEqual(t1["radar_id"], "Radar Alpha")
+        self.assertEqual(t1["radar_id"], "asset-test-1")
+        self.assertEqual(t1["radar_name"], "Radar Alpha")
         self.assertEqual(t1["asset_id"], "asset-test-1")
         self.assertEqual(t1["asset_name"], "Radar Alpha")
         self.assertEqual(t1["tcp_port"], 9101)

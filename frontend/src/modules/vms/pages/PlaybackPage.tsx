@@ -1529,7 +1529,51 @@ export default function PlaybackPage() {
 
   useEffect(() => {
     if (!playbackTargetBookmark) return;
-    const { cameraId, time, start, end, header } = playbackTargetBookmark;
+    const { cameraId, time, start, end, header, source } = playbackTargetBookmark;
+
+    // From an alert: show the whole start–end window on the timeline and begin
+    // playing at the alert time, so the play marker sits on the alert.
+    if (source === "alert" && start && end) {
+      const targetDt = new Date(time);
+      const startDt = new Date(start);
+      const endDt = new Date(end);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      // Local date/time: the page reads its inputs as local time.
+      const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+      setSelectedCameraId(cameraId);
+      useVmsStore.getState().openPlayback(cameraId);
+      setStartDate(localDate(startDt));
+      setStartTime(localTime(startDt));
+      setEndDate(localDate(endDt));
+      setEndTime(localTime(endDt));
+      setCurrentPlayheadTime(targetDt);
+      setBookmarkInitialTime(targetDt);
+
+      // Recordings list for the window (right panel); playback itself starts at the alert.
+      setRecordings([]);
+      vmsRecordings(
+        cameraId,
+        `${localDate(startDt)}T${localTime(startDt)}`,
+        `${localDate(endDt)}T${localTime(endDt)}`
+      )
+        .then(({ data }) => setRecordings(Array.isArray(data) ? data : []))
+        .catch((err) => console.error("[PlaybackPage] Alert window recordings fetch error:", err));
+
+      loadPlayback({
+        id: `alert-${targetDt.getTime()}`,
+        camera_id: cameraId,
+        start: targetDt.toISOString(),
+        end: endDt.toISOString(),
+      });
+      if (header) {
+        toast.success(`Playing alert: ${header}`);
+      }
+      useVmsStore.getState().setPlaybackTargetBookmark(null);
+      return;
+    }
+
     console.log("[PlaybackPage] Opening bookmark playback target:", playbackTargetBookmark);
 
     // 1. Select camera
@@ -1754,59 +1798,6 @@ export default function PlaybackPage() {
         overflow: "hidden",
       }}
     >
-      {/* ── Sub-bar with Camera active badge and expand button ──────────────── */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          padding: "4px 14px",
-          borderBottom: `1px solid ${theme.colors.border}`,
-          background: theme.colors.surface,
-          flexShrink: 0,
-          gap: 8,
-          minHeight: 32,
-        }}
-      >
-        {selectedRecording?.playbackUrl && selectedCamera && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "2px 8px",
-              background: CYAN_DIM,
-              border: `1px solid ${CYAN_BORDER}`,
-              borderRadius: 4,
-              fontSize: 10,
-              color: CYAN,
-            }}
-          >
-            <div
-              style={{
-                width: 5,
-                height: 5,
-                borderRadius: "50%",
-                background: CYAN,
-                animation: "pulse 2s ease-in-out infinite",
-              }}
-            />
-            <span style={{ fontWeight: 600 }}>{selectedCamera.name}</span>
-            <span style={{ opacity: 0.6 }}>· Playback Active</span>
-          </div>
-        )}
-
-        <ToolBtn
-          icon={<Maximize2 size={12} />}
-          label="Expand video (collapse panels)"
-          onClick={() => {
-            setLeftCollapsed(true);
-            setRightCollapsed(true);
-          }}
-          size={26}
-        />
-      </div>
-
       {/* ── 3-Column Body ────────────────────────────────────────────────── */}
       <div
         style={{
@@ -2286,6 +2277,16 @@ export default function PlaybackPage() {
                 onClick={() => setShowExportModal(true)}
                 disabled={!selectedRecording?.playbackUrl}
                 variant="primary"
+              />
+
+              {/* Expand video (collapse side panels) */}
+              <ToolBtn
+                icon={<Maximize2 size={13} />}
+                label="Expand video (collapse panels)"
+                onClick={() => {
+                  setLeftCollapsed(true);
+                  setRightCollapsed(true);
+                }}
               />
             </div>
           </div>

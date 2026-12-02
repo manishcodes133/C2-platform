@@ -183,7 +183,7 @@ class Asset(Base):
     jammer_profile = relationship("JammerProfile", back_populates="asset", uselist=False)
     direction_finder_profile = relationship("DirectionFinderProfile", back_populates="asset", uselist=False)
     device_history = relationship("DeviceHistory", back_populates="asset", cascade="all, delete-orphan") # Added cascade for automatic cleanup of history when asset is deleted
-    vms_camera = relationship("VMSCamera", back_populates="asset", uselist=False,cascade="all, delete-orphan")
+    vms_camera = relationship("VMSCamera", back_populates="asset", uselist=False,cascade="all, delete-orphan", passive_deletes=True)
 
 
 
@@ -1417,6 +1417,14 @@ class VMSCamera(Base):
         Index("ix_vms_cameras_status", "status"),
         Index("ix_vms_cameras_is_selected", "is_selected"),
         Index("ix_vms_cameras_group_id", "group_id"),
+        # Native cameras have no vms_config_id, so the constraint above cannot
+        # enforce a unique Camera ID for them (NULLs are distinct in PostgreSQL).
+        Index(
+            "uq_vms_cameras_native_camera_id",
+            "provider_camera_id",
+            unique=True,
+            postgresql_where=text("provider IN ('native_onvif', 'native_rtsp')"),
+        ),
     )
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -1477,13 +1485,26 @@ class VMSCamera(Base):
 
     is_connected = Column(Boolean, default=False)
     
+    # Native (C2-managed ONVIF/RTSP) camera source credentials. These are table
+    # columns (create_all and Alembic autogenerate see them) but NOT ORM
+    # attributes (see __mapper_args__): ORM SELECT/INSERT/UPDATE never name them,
+    # so i2V/Milestone keep working on databases that have not applied the
+    # native-camera migration, and they can never be serialized by accident.
+    # Native camera code reads/writes them with explicit Core statements only.
+    source_username = Column(String(255), nullable=True)
+    source_password_encrypted = Column(Text, nullable=True)
+
+    __mapper_args__ = {
+        "exclude_properties": ["source_username", "source_password_encrypted"],
+    }
+
     # Relationships
     vms_config = relationship("VMSConfiguration", back_populates="cameras")
     group = relationship("VMSCameraGroup", back_populates="cameras")
-    events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan")
-    snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan")
-    exports = relationship("VMSRecordingExport", back_populates="camera", cascade="all, delete-orphan")
-    permissions = relationship("VMSUserCameraPermission", back_populates="camera", cascade="all, delete-orphan")
+    events = relationship("VMSCameraEvent", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    snapshots = relationship("VMSSnapshot", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    exports = relationship("VMSRecordingExport", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
+    permissions = relationship("VMSUserCameraPermission", back_populates="camera", cascade="all, delete-orphan", passive_deletes=True)
     
     def __repr__(self):
         return f"<VMSCamera(id={self.id}, name={self.name}, provider={self.provider}, status={self.status})>"

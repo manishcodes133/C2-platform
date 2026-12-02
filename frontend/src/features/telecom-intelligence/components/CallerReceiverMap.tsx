@@ -17,11 +17,11 @@
  *  - Smooth map fit on data change
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import {
-  MapContainer, TileLayer, Marker, Popup, Circle, useMap,
-} from "react-leaflet";
+import { Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import MapView from "../../../components/MapView";
+import { TelecomMapOverlay, type MapToggle } from "./TelecomMapKit";
 import { useTheme } from "../../../context/ThemeContext";
 import type { TelecomRecord } from "../model";
 import type { CallMapResponse, ReceiverInfo, CallerInfo, CallConnection } from "../../../api/cdr";
@@ -237,6 +237,13 @@ function ConnectionLines({
 }) {
   const map = useMap();
   const groupRef = useRef<L.LayerGroup | null>(null);
+  // Re-declutter labels when the zoom changes (pixel distances change with zoom).
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useEffect(() => {
+    const onZoom = () => setZoom(map.getZoom());
+    map.on("zoomend", onZoom);
+    return () => { map.off("zoomend", onZoom); };
+  }, [map]);
 
   useEffect(() => {
     if (groupRef.current) map.removeLayer(groupRef.current);
@@ -245,8 +252,10 @@ function ConnectionLines({
 
     const group = L.layerGroup().addTo(map);
     groupRef.current = group;
+    const placedLabels: { x: number; y: number }[] = [];
 
-    connections.forEach((conn) => {
+    // Highest count first so the busiest links keep their label.
+    [...connections].sort((a, b) => b.count - a.count).forEach((conn) => {
       const weight = 1.5 + conn.weight * 6;       // 1.5–7.5 px
       const color = conn.weight > 0.7 ? "#f59e0b"
         : conn.weight > 0.4 ? "#3b82f6"
@@ -265,15 +274,22 @@ function ConnectionLines({
         });
       }
 
-      // Call count label at midpoint
+      // Call count label near the midpoint. Decluttered below: labels are placed
+      // highest-count first and skipped when they would overlap one already placed
+      // (the count is still on the receiver marker and in its popup).
       if (conn.count > 1) {
         const midLat = (conn.lat1 + conn.lat2) / 2;
         const midLng = (conn.lng1 + conn.lng2) / 2;
-        const badge = L.divIcon({
-          html: `<div style="background:${color};color:white;border-radius:10px;padding:1px 6px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.3)">${conn.count} calls</div>`,
-          className: "", iconSize: [60, 18], iconAnchor: [30, 9],
-        });
-        L.marker([midLat, midLng], { icon: badge, interactive: false }).addTo(group);
+        const pt = map.latLngToContainerPoint([midLat, midLng]);
+        const hit = placedLabels.some((p) => Math.abs(p.x - pt.x) < 64 && Math.abs(p.y - pt.y) < 20);
+        if (!hit) {
+          placedLabels.push({ x: pt.x, y: pt.y });
+          const badge = L.divIcon({
+            html: `<div style="background:${color};color:white;border-radius:10px;padding:1px 6px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.3)">${conn.count} calls</div>`,
+            className: "", iconSize: [60, 18], iconAnchor: [30, 9],
+          });
+          L.marker([midLat, midLng], { icon: badge, interactive: false }).addTo(group);
+        }
       }
 
       // Arrow at 70% along the line (direction indicator)
@@ -290,28 +306,37 @@ function ConnectionLines({
     });
 
     return () => { map.removeLayer(group); };
-  }, [connections, layers.connections, animate, map]);
+  }, [connections, layers.connections, animate, map, zoom]);
 
   return null;
 }
 
 // ── Map fit ───────────────────────────────────────────────────────────────────
 
-function MapFit({ data }: { data: CallMapResponse | null }) {
+/**
+ * Fits the view to the visible points once per `fitKey` (target + view mode).
+ * Live refreshes change `points` but not `fitKey`, so they never move the view.
+ * If a new key has no points yet (data still loading), it fits when they arrive.
+ */
+// Overview of India — used before a target is entered (MapView otherwise starts on Delhi).
+const INDIA_BOUNDS: [number, number][] = [[6, 68], [36, 98]];
+
+function MapFit({ points, fitKey }: { points: [number, number][]; fitKey: string }) {
   const map = useMap();
-  const lastKey = useRef("");
+  const fittedKey = useRef("");
   useEffect(() => {
-    if (!data) return;
-    const key = data.caller.msisdn + data.receivers.length;
-    if (key === lastKey.current) return;
-    lastKey.current = key;
-    const pts: [number, number][] = [
-      [data.caller.lat, data.caller.lng],
-      ...data.receivers.map((r): [number, number] => [r.lat, r.lng]),
-    ].filter((point): point is [number, number] => point[0] !== 0 && point[1] !== 0);
-    const bounds = L.latLngBounds(pts);
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true });
-  }, [data, map]);
+    if (!fitKey) {
+      if (fittedKey.current !== "") return;
+      fittedKey.current = "__overview";
+      map.fitBounds(INDIA_BOUNDS, { animate: false });
+      return;
+    }
+    if (fittedKey.current === fitKey || points.length === 0) return;
+    const bounds = L.latLngBounds(points);
+    if (!bounds.isValid()) return;
+    fittedKey.current = fitKey;
+    map.fitBounds(bounds, { padding: [60, 60], maxZoom: 14, animate: true });
+  }, [points, fitKey, map]);
   return null;
 }
 
@@ -357,19 +382,96 @@ export default function CallerReceiverMap({
   const data: CallMapResponse | null =
     (callMapData && callMapData.connections.length > 0) ? callMapData : clientData;
 
-  const tileUrl = isDark
-    ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  // Points the view fits to (valid caller + receiver locations only).
+  const fitPoints = useMemo<[number, number][]>(() => {
+    if (!data) return [];
+    return [
+      [data.caller.lat, data.caller.lng] as [number, number],
+      ...data.receivers.map((r): [number, number] => [r.lat, r.lng]),
+    ].filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && (p[0] !== 0 || p[1] !== 0));
+  }, [data]);
+  // Auto-fit only when the target changes (this map is unmounted when the view mode changes).
+  const fitKey = msisdnActive ? `callmap|${msisdnFilter.trim()}` : "";
 
-  const panelBg = isDark ? "rgba(15,23,42,0.92)" : "rgba(255,255,255,0.95)";
-  const border = "rgba(17,193,202,0.3)";
   const textSec = isDark ? "#94a3b8" : "#64748b";
 
+  // Layer toggles (solid, readable on/off states) — see TelecomMapKit.
+  const toggles: MapToggle[] = msisdnActive
+    ? [
+        ...(Object.keys(layers) as (keyof Layers)[]).map((k): MapToggle => ({
+          key: k, label: k.charAt(0).toUpperCase() + k.slice(1), on: layers[k], onClick: () => toggleLayer(k),
+        })),
+        { key: "anim", label: animate ? "Animation ON" : "Animation OFF", on: animate, tone: "accent", onClick: () => setAnimate((v) => !v) },
+      ]
+    : [];
+
+  const summary = data ? (
+    <>
+      <span style={{ color: "#3b82f6", fontWeight: 700 }}>📞 {data.caller.msisdn}</span>
+      <span style={{ color: "#11C1CA", fontWeight: 700 }}>{data.receivers.length} receivers · {data.connections.length} links</span>
+      <span style={{ color: textSec }}>{data.caller.total_calls} total calls</span>
+    </>
+  ) : (
+    <span style={{ color: textSec }}>No data</span>
+  );
+
+  const legend = msisdnActive && data ? (
+    <>
+      {[
+        { color: "#3b82f6", label: "Caller (MSISDN)" },
+        { color: "#ef4444", label: "Receiver" },
+        { color: "#f59e0b", label: "Most frequent receiver" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 10, height: 10, borderRadius: "50%", background: color }} />
+          <span style={{ color: textSec }}>{label}</span>
+        </div>
+      ))}
+      {[
+        { color: "#f59e0b", label: "High-freq link" },
+        { color: "#3b82f6", label: "Mid-freq link" },
+        { color: "#94a3b8", label: "Low-freq link" },
+      ].map(({ color, label }) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
+          <span style={{ color: textSec }}>{label}</span>
+        </div>
+      ))}
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+        <span style={{ color: "#3b82f6", fontSize: 12 }}>▶</span>
+        <span style={{ color: textSec }}>Arrow = direction</span>
+      </div>
+    </>
+  ) : null;
+
+  const emptyState = !msisdnActive ? (
+    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.75)" : "rgba(248,250,252,0.8)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
+      <div style={{ fontSize: 32 }}>📞</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to map calls</div>
+      <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
+        Type a caller number to visualize all receiver connections with animated lines.
+      </div>
+    </div>
+  ) : undefined;
+
+  const overlay = (
+    <TelecomMapOverlay isDark={isDark} toggles={toggles} summary={summary} legend={legend} emptyState={emptyState} />
+  );
+
   return (
-    <div style={{ position: "relative", width: "100%", height: 500, borderRadius: 10, overflow: "hidden", border: `1px solid ${border}` }}>
-      <MapContainer center={[20.5937, 78.9629]} zoom={5} style={{ width: "100%", height: "100%" }} zoomControl>
-        <TileLayer url={tileUrl} attribution="" />
-        <MapFit data={data} />
+    <MapView
+      mapHeight="100%"
+      externalDrawing
+      disableSavedView
+      disableAutoCenter
+      disableDataLayers
+      isolatedPreferences
+      resetFitPointsOverride={fitPoints.length > 0 ? fitPoints : INDIA_BOUNDS}
+      compassBottom={34}
+      overlay={overlay}
+    >
+      <>
+        <MapFit points={fitPoints} fitKey={fitKey} />
 
         {/* Animated connection lines */}
         <ConnectionLines connections={data?.connections ?? []} layers={layers} animate={animate} />
@@ -427,87 +529,7 @@ export default function CallerReceiverMap({
             </Popup>
           </Marker>
         ))}
-      </MapContainer>
-
-      {/* ── Empty state ── */}
-      {!msisdnActive && (
-        <div style={{ position: "absolute", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: isDark ? "rgba(15,23,42,0.75)" : "rgba(248,250,252,0.8)", backdropFilter: "blur(4px)", pointerEvents: "none" }}>
-          <div style={{ fontSize: 32 }}>📞</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#11C1CA" }}>Enter MSISDN to map calls</div>
-          <div style={{ fontSize: 12, color: textSec, textAlign: "center", maxWidth: 280 }}>
-            Type a caller number to visualize all receiver connections with animated lines.
-          </div>
-        </div>
-      )}
-
-      {/* ── Layer toggles ── */}
-      {msisdnActive && (
-        <div style={{ position: "absolute", top: 10, left: 10, zIndex: 1000, display: "flex", flexDirection: "column", gap: 3 }}>
-          {(Object.keys(layers) as (keyof Layers)[]).map((k) => (
-            <button key={k} onClick={() => toggleLayer(k)}
-              style={{
-                padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-                background: layers[k] ? "rgba(17,193,202,0.18)" : panelBg,
-                border: `1px solid ${layers[k] ? "rgba(17,193,202,0.6)" : border}`,
-                color: layers[k] ? "#11C1CA" : textSec
-              }}>
-              {k.charAt(0).toUpperCase() + k.slice(1)}
-            </button>
-          ))}
-          <button onClick={() => setAnimate((v) => !v)}
-            style={{
-              padding: "3px 9px", fontSize: 11, fontWeight: 600, borderRadius: 5, cursor: "pointer",
-              background: animate ? "rgba(168,85,247,0.18)" : panelBg,
-              border: `1px solid ${animate ? "rgba(168,85,247,0.6)" : border}`,
-              color: animate ? "#a855f7" : textSec
-            }}>
-            {animate ? "Anim ON" : "Anim OFF"}
-          </button>
-        </div>
-      )}
-
-      {/* ── Stats badge ── */}
-      <div style={{ position: "absolute", top: 10, right: 10, zIndex: 1000, background: panelBg, border: `1px solid ${border}`, borderRadius: 6, padding: "5px 11px", fontSize: 11, display: "flex", flexDirection: "column", gap: 2 }}>
-        {data ? (
-          <>
-            <span style={{ color: "#3b82f6", fontWeight: 700 }}>📞 {data.caller.msisdn}</span>
-            <span style={{ color: "#11C1CA", fontWeight: 700 }}>{data.receivers.length} receivers · {data.connections.length} links</span>
-            <span style={{ color: textSec }}>{data.caller.total_calls} total calls</span>
-          </>
-        ) : (
-          <span style={{ color: textSec }}>No data</span>
-        )}
-      </div>
-
-      {/* ── Legend ── */}
-      {msisdnActive && data && (
-        <div style={{ position: "absolute", bottom: 12, left: 12, zIndex: 1000, background: panelBg, border: `1px solid ${border}`, borderRadius: 8, padding: "8px 12px", fontSize: 11, display: "flex", flexDirection: "column", gap: 5 }}>
-          {[
-            { color: "#3b82f6", label: "Caller (MSISDN)" },
-            { color: "#ef4444", label: "Receiver" },
-            { color: "#f59e0b", label: "Most frequent receiver" },
-          ].map(({ color, label }) => (
-            <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-              <div style={{ width: 10, height: 10, borderRadius: "50%", background: color }} />
-              <span style={{ color: textSec }}>{label}</span>
-            </div>
-          ))}
-          {[
-            { color: "#f59e0b", label: "High-freq link" },
-            { color: "#3b82f6", label: "Mid-freq link" },
-            { color: "#94a3b8", label: "Low-freq link" },
-          ].map(({ color, label }) => (
-            <div key={label} style={{ display: "flex", alignItems: "center", gap: 7 }}>
-              <div style={{ width: 20, height: 2, background: color, borderRadius: 1 }} />
-              <span style={{ color: textSec }}>{label}</span>
-            </div>
-          ))}
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span style={{ color: "#3b82f6", fontSize: 12 }}>▶</span>
-            <span style={{ color: textSec }}>Arrow = direction</span>
-          </div>
-        </div>
-      )}
-    </div>
+      </>
+    </MapView>
   );
 }

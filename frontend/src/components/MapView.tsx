@@ -82,6 +82,7 @@ import {
   getBearingDegrees,
   getHeatCellColor,
   isJammerAssetType,
+  isDfIntelligenceAssetType,
   toQuadKey,
 } from "./mapViewUtils";
 import MapOverlaysPanel from "./MapOverlaysPanel";
@@ -97,6 +98,7 @@ import {
   GitBranch,
   Eye,
   EyeOff,
+  MessageSquare,
   Layers,
   Palette,
   Ruler,
@@ -151,6 +153,10 @@ import { RADAR_COLORS } from "../features/anti-drone/radar/useMultiRadar";
 
 const ASSET_ICON_COLOR_OVERRIDES_KEY =
   "ui.operator.map.assetIconColorOverrides";
+
+// Stable empty references so memoised DF derivations don't recompute every render.
+const EMPTY_SYSTEM_IDS: string[] = [];
+const EMPTY_LATEST_BY_SYSTEM: Record<string, any> = {};
 
 type Props = {
   assets?: AssetRecord[];
@@ -220,6 +226,24 @@ type Props = {
   disableSavedView?: boolean;
   externalDrawing?: boolean;
   disableAutoCenter?: boolean;
+  /**
+   * Embed mode for pages that draw their own data (e.g. cellular interception).
+   * Turns off MapView's own data sources: the /ws/rf subscription, DF context,
+   * alert popups, and the asset/range/signal/triangulation/alert/colour toolbar
+   * buttons. Default false = existing behaviour.
+   */
+  disableDataLayers?: boolean;
+  /**
+   * Never read, write or clear the shared saved view / toolbar / colour
+   * preferences used by other map pages. Also hides the Save View button.
+   */
+  isolatedPreferences?: boolean;
+  /** Points Reset View fits to. When omitted, the existing asset-based points are used. */
+  resetFitPointsOverride?: Array<[number, number]>;
+  /** Extra DOM overlays (panels, legends) rendered above the map, outside the Leaflet container. */
+  overlay?: React.ReactNode;
+  /** Bottom offset (px) for the compass so it can clear the attribution line. Default: existing clamp(). */
+  compassBottom?: number;
 };
 
 export type JammerControlConfig = {
@@ -452,14 +476,10 @@ function MapLocationClickHandler({
       if (setLatitude) setLatitude(lat.toFixed(6));
       if (setLongitude) setLongitude(lng.toFixed(6));
 
-      // Default radius = 5 KM only when empty
-      if (setRadius) {
-        setRadius((currentRadius) =>
-          currentRadius.trim() === ""
-            ? "5"
-            : currentRadius
-        );
-      }
+      // Do NOT auto-apply a default radius here. Setting one turned every plain map
+      // click into a 5 km location filter that hid all assets far from the click
+      // point. The radius filter now only applies once the operator enters a radius
+      // in the filter sidebar; `setRadius` is kept in the props for compatibility.
 
       if (filterProps?.onMapClick) {
         filterProps.onMapClick(lat, lng);
@@ -1611,10 +1631,20 @@ export default function MapView({
   disableSavedView = false,
   externalDrawing = false,
   disableAutoCenter = false,
+  disableDataLayers = false,
+  isolatedPreferences = false,
+  resetFitPointsOverride,
+  overlay,
+  compassBottom,
 }: Props) {
 
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
-  const { latestBySystem: globalLatestBySystem, filteredLatestBySystem, systemIds, selectedSystems } = useDFContext();
+  const dfContext = useDFContext();
+  // With disableDataLayers the DF feed is ignored so no stations/triangulation are drawn.
+  const systemIds = disableDataLayers ? EMPTY_SYSTEM_IDS : dfContext.systemIds;
+  const selectedSystems = disableDataLayers ? EMPTY_SYSTEM_IDS : dfContext.selectedSystems;
+  const globalLatestBySystem = disableDataLayers ? EMPTY_LATEST_BY_SYSTEM : dfContext.latestBySystem;
+  const filteredLatestBySystem = disableDataLayers ? EMPTY_LATEST_BY_SYSTEM : dfContext.filteredLatestBySystem;
   const latestBySystem = isDfIntelligence ? filteredLatestBySystem : globalLatestBySystem;
   const [isDark, setIsDark] = useState(false);
   const { mode } = useTheme();
@@ -1675,6 +1705,7 @@ export default function MapView({
 
   // Tactical Toolbar visibility state (+ / - button on top-right of map)
   const [showMapToolbar, setShowMapToolbar] = useState<boolean>(() => {
+    if (isolatedPreferences) return true;
     try {
       const stored = localStorage.getItem("ui.operator.map.showToolbar");
       return stored === null ? true : stored === "true";
@@ -1685,6 +1716,7 @@ export default function MapView({
 
   // Draggable Toolbar Position state with localStorage persistence
   const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number }>(() => {
+    if (isolatedPreferences) return { x: 16, y: 16 };
     try {
       const stored = localStorage.getItem("ui.operator.map.toolbarPos");
       if (stored) {
@@ -1728,6 +1760,7 @@ export default function MapView({
       setIsDraggingToolbar(false);
       dragRef.current = null;
       setToolbarPos((current) => {
+        if (isolatedPreferences) return current;
         try {
           localStorage.setItem("ui.operator.map.toolbarPos", JSON.stringify(current));
         } catch { }
@@ -1880,6 +1913,7 @@ export default function MapView({
   });
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem("ui.operator.map.radarTrailDuration", String(radarTrailDurationMs));
   }, [radarTrailDurationMs]);
 
@@ -1895,6 +1929,19 @@ export default function MapView({
       } catch { /* ignore */ }
       return false;
     });
+  // Lat/lon/distance cards shown beside LOB intersection points.
+  const [showLobCards, setShowLobCards] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("c2.map.showLobCards") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("c2.map.showLobCards", String(showLobCards));
+    } catch { /* ignore */ }
+  }, [showLobCards]);
   const [showNodeLabels, setShowNodeLabels] = useState<boolean>(() => {
     const raw = localStorage.getItem(MAP_NODE_LABELS_VISIBLE_KEY);
     if (raw === "true") return true;
@@ -2119,7 +2166,8 @@ export default function MapView({
   const triangulationTimeout =
     useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-
+    // Embedded pages (disableDataLayers) must not open the RF triangulation feed.
+    if (disableDataLayers) return;
 
     const ws = new WebSocket(
       `${getWsBaseUrl()}/ws/rf`
@@ -2478,6 +2526,7 @@ export default function MapView({
   >({});
   const [currentView, setCurrentView] = useState<SavedMapView | null>(null);
   const [savedView, setSavedView] = useState<SavedMapView | null>(() => {
+    if (isolatedPreferences) return null;
     try {
       const raw = localStorage.getItem(MAP_SAVED_VIEW_KEY);
       if (!raw) return null;
@@ -2511,6 +2560,8 @@ export default function MapView({
   });
 
   useEffect(() => {
+    // Isolated embeds must never write or clear the view saved by other pages.
+    if (isolatedPreferences) return;
     if (savedView) {
       localStorage.setItem(MAP_SAVED_VIEW_KEY, JSON.stringify(savedView));
       return;
@@ -2541,22 +2592,27 @@ export default function MapView({
   }, []); // intentionally empty — run once on mount only
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(MAP_NODE_LABELS_VISIBLE_KEY, String(showNodeLabels));
   }, [showNodeLabels]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(JAMMER_POPUP_ALPHA_KEY, jammerPopupAlpha.toString());
   }, [jammerPopupAlpha]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(JAMMER_RANGE_COLOR_KEY, jammerRangeColor);
   }, [jammerRangeColor]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(DF_RANGE_COLOR_KEY, dfRangeColor);
   }, [dfRangeColor]);
 
   useEffect(() => {
+    if (isolatedPreferences) return;
     localStorage.setItem(
       ASSET_ICON_COLOR_OVERRIDES_KEY,
       JSON.stringify(assetIconColorOverrides),
@@ -2755,7 +2811,17 @@ export default function MapView({
 
 
 
-  const visibleAssets = assets ?? [];
+  // When showOnlyDirectionFinders is set (DF Intelligence page — the prop name is kept for
+  // compatibility), only DF-page asset types are rendered: Direction Finder, APU, Jammer, Radar.
+  // Markers, popups, range circles and auto-fit all derive from this list.
+  // Memoised so downstream hooks keyed on visibleAssets keep a stable reference.
+  const visibleAssets = useMemo(
+    () =>
+      showOnlyDirectionFinders
+        ? (assets ?? []).filter((asset) => isDfIntelligenceAssetType(asset.type))
+        : assets ?? [],
+    [assets, showOnlyDirectionFinders],
+  );
 
 
 
@@ -3376,6 +3442,7 @@ export default function MapView({
     setBaseMapId("offline-blank");
   }, [baseMapId, baseMapTileErrors, offlineMapConfig?.enabled]);
   const resetFitPoints: Array<[number, number]> = useMemo(() => {
+    if (resetFitPointsOverride) return resetFitPointsOverride;
     const points: Array<[number, number]> = [];
 
     if (showAlerts) {
@@ -3436,6 +3503,7 @@ export default function MapView({
     showSignals,
     showHeatOverlay,
     showTriangulationOverlay,
+    resetFitPointsOverride,
   ]);
 
 
@@ -3785,6 +3853,46 @@ export default function MapView({
 
     return results;
   }, [showTriangulationOverlay, directionFinderAssets, visibleStations, visibleDfBearingLines, showSignals, visibleTriangulation, getCleanDfName]);
+
+  // Heatmap derived from the SAME intersections drawn on the map (orange dots),
+  // so the heat can never drift away from the bearing lines. The backend
+  // centroid is not used here: it was computed in flat lat/lon degrees and
+  // landed away from the true (geodesic) line intersections.
+  const lobHeat = useMemo<{ points: [number, number, number][]; radiusM: number }>(() => {
+    if (!showTriangulationOverlay || lobIntersections.length === 0) return { points: [], radiusM: 0 };
+
+    const n = lobIntersections.length;
+    const cLat = lobIntersections.reduce((s, p) => s + p.lat, 0) / n;
+    const cLon = lobIntersections.reduce((s, p) => s + p.lon, 0) / n;
+    const mPerDegLat = 111320;
+    const mPerDegLon = 111320 * Math.cos((cLat * Math.PI) / 180);
+
+    // RMS scatter of the intersections around their centroid (metres).
+    const rms = Math.sqrt(
+      lobIntersections.reduce((s, p) => {
+        const dy = (p.lat - cLat) * mPerDegLat;
+        const dx = (p.lon - cLon) * mPerDegLon;
+        return s + dx * dx + dy * dy;
+      }, 0) / n,
+    );
+    const sigmaM = Math.max(150, rms);
+
+    const pts: [number, number, number][] = [[cLat, cLon, 1.0]];
+    lobIntersections.forEach((p) => pts.push([p.lat, p.lon, 0.6]));
+    // The heat must stay INSIDE the intersection triangle at every zoom. For a
+    // triangle the incircle is ~0.5 * sigma, so ring (0.2) + blob (0.2 + 0.2
+    // blur) stays within it. RFHeatmap converts this metre radius to pixels.
+    const ringM = sigmaM * 0.2;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      pts.push([
+        cLat + (Math.sin(a) * ringM) / mPerDegLat,
+        cLon + (Math.cos(a) * ringM) / mPerDegLon,
+        0.35,
+      ]);
+    }
+    return { points: pts, radiusM: sigmaM * 0.2 };
+  }, [showTriangulationOverlay, lobIntersections]);
 
   const panelIntersections = useMemo(() => {
     const list: { id: string; lat: number; lon: number; df1: string; df2: string; dfDistances?: { name: string; distanceKm: number }[] }[] = [];
@@ -4509,7 +4617,8 @@ useEffect(() => {
         <MapFlyTo location={focusLocation} />
 
         <RFHeatmap
-          points={showTriangulationOverlay ? heatPoints : []}
+          points={showTriangulationOverlay ? lobHeat.points : []}
+          radiusMeters={lobHeat.radiusM}
         />
         <MapCenterController
           center={mapCenter}
@@ -4525,7 +4634,7 @@ useEffect(() => {
           resetCounter={resetCounter}
         />
         <MapResizeController />
-        <MapPopupLayer />
+        {!disableDataLayers && <MapPopupLayer />}
         <MousePositionTracker onPositionChange={setMousePosition} />
         <MapViewportTracker onViewChange={setCurrentView} />
         <AttributionPrefixController />
@@ -6124,6 +6233,7 @@ useEffect(() => {
                 },
               }}
             >
+              {showLobCards && (
               <Tooltip
                 permanent={true}
                 direction="right"
@@ -6177,6 +6287,7 @@ useEffect(() => {
                     )}
                 </div>
               </Tooltip>
+              )}
             </CircleMarker>
           ))}
         {/* DOA ANGLE VISUALIZATION (INSIDE DF CIRCLES) */}
@@ -7077,9 +7188,11 @@ useEffect(() => {
           onClick={() => {
             setShowMapToolbar((prev) => {
               const next = !prev;
-              try {
-                localStorage.setItem("ui.operator.map.showToolbar", String(next));
-              } catch { }
+              if (!isolatedPreferences) {
+                try {
+                  localStorage.setItem("ui.operator.map.showToolbar", String(next));
+                } catch { }
+              }
               return next;
             });
           }}
@@ -7115,6 +7228,8 @@ useEffect(() => {
             position: "absolute",
             left: toolbarPos.x,
             top: toolbarPos.y,
+            // Embedded maps: wrap inside the map and leave room for the +/- toggle at top-right.
+            maxWidth: isolatedPreferences ? "calc(100% - 72px)" : undefined,
             zIndex: 1000,
             display: "flex",
             flexDirection: "row",
@@ -7193,6 +7308,13 @@ useEffect(() => {
               color: "#22c55e",
             },
             {
+              icon: MessageSquare,
+              title: showLobCards ? "Hide Intersection Info Cards" : "Show Intersection Info Cards",
+              onClick: () => setShowLobCards(!showLobCards),
+              active: showLobCards,
+              color: "#f97316",
+            },
+            {
               icon: AlertTriangle,
               title: "Alerts",
               onClick: () => {
@@ -7215,7 +7337,19 @@ useEffect(() => {
               onClick: () => setShowColorPanel(!showColorPanel),
               active: showColorPanel,
             },
-          ].map((btn, idx) => (
+          ]
+            .filter((btn) => {
+              // Save View writes the shared saved-view key used by other pages.
+              if (isolatedPreferences && btn.icon === Save) return false;
+              // Asset/range/signal/triangulation/alert/label/colour toggles only
+              // apply to MapView's own data layers.
+              if (
+                disableDataLayers &&
+                [Crosshair, Ruler, Radio, GitBranch, AlertTriangle, Eye, EyeOff, Palette].includes(btn.icon as any)
+              ) return false;
+              return true;
+            })
+            .map((btn, idx) => (
             <button
               key={idx}
               type="button"
@@ -7352,7 +7486,7 @@ useEffect(() => {
           />
 
           {/* Radar Trail Duration Control */}
-          <div
+          {!disableDataLayers && <div
             style={{
               display: "flex",
               alignItems: "center",
@@ -7390,10 +7524,10 @@ useEffect(() => {
               <option value={60000} style={{ background: "#0f172a", color: "#f8fafc" }}>60s</option>
               <option value={0} style={{ background: "#0f172a", color: "#94a3b8" }}>Off</option>
             </select>
-          </div>
+          </div>}
 
-          {/* Separator */}
-          <div
+          {/* Separator (only needed after the trail control) */}
+          {!disableDataLayers && <div
             style={{
               width: 1,
               height: 28,
@@ -7401,7 +7535,7 @@ useEffect(() => {
               margin: "0 2px",
               alignSelf: "center",
             }}
-          />
+          />}
 
           {/* Zoom buttons */}
           {[
@@ -8232,12 +8366,15 @@ useEffect(() => {
         )
       )}
 
+      {/* Page-supplied overlays (legend, summary, layer toggles) */}
+      {overlay}
+
       {/* Compact Tactical Compass (BOTTOM RIGHT, RESOLUTION AWARE) */}
       <div
         style={{
           position: "absolute",
           right: "clamp(10px, 1.8vw, 24px)",
-          bottom: "clamp(10px, 2.2vh, 24px)",
+          bottom: compassBottom ?? "clamp(10px, 2.2vh, 24px)",
           zIndex: 1000,
         }}
       >
