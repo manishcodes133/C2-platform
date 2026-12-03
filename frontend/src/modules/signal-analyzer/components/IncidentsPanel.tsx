@@ -1,7 +1,15 @@
-import React from "react";
 import Card from "../../../components/ui/Card";
 import { useTheme } from "../../../context/ThemeContext";
+import { Activity, Helicopter, Radio, RadioTower, Signal, type LucideIcon } from "lucide-react";
 import type { IncidentItem } from "../hooks/useSignalAnalytics";
+
+/** Incident data carries an emoji marker; map it to a Lucide icon so it renders the same everywhere. */
+const INCIDENT_ICONS: Record<string, LucideIcon> = {
+  "🚁": Helicopter,
+  "📻": Radio,
+  "📡": RadioTower,
+  "📶": Signal,
+};
 
 interface Props {
   data: IncidentItem[];
@@ -12,22 +20,6 @@ export default function IncidentsPanel({ data }: Props) {
 
   return (
     <Card style={{ height: "100%" }}>
-      {/* Title */}
-      <div style={{ marginBottom: 14 }}>
-        <span
-          style={{
-            fontWeight: 600,
-            fontSize: "15px",
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase" as const,
-          }}
-        >
-          Incidents
-        </span>
-      </div>
-
       {/* Incident rows */}
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {data.map((item) => (
@@ -54,7 +46,7 @@ export default function IncidentsPanel({ data }: Props) {
                 flexShrink: 0,
               }}
             >
-              {item.icon}
+              {(() => { const Icon = INCIDENT_ICONS[item.icon] ?? Activity; return <Icon size={16} color={item.color} aria-hidden="true" />; })()}
             </div>
 
             {/* Label */}

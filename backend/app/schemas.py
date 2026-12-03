@@ -728,10 +728,13 @@ class JammerProfileUpdate(BaseModel):
 class ReceiverLocationRead(BaseModel):
     id: uuid.UUID
     name: str
-    latitude: float
-    longitude: float
-    status: str
+    # Empty when the receiver has no stored position or status; never filled with defaults.
+    latitude: float | None = None
+    longitude: float | None = None
+    status: str | None = None
     receiver_type: str | None = None
+    connection_status: str | None = None
+    last_seen: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1279,15 +1282,17 @@ class ReceiverBase(BaseModel):
 
 
 class ReceiverCreate(ReceiverBase):
-    pass
+    # A receiver position is only ever stored as entered, so it must be a real coordinate.
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class ReceiverUpdate(BaseModel):
     name: str | None = None
     device_id: int | None = None
     receiver_type: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     altitude: float | None = None
     status: str | None = None
     connection_status: str | None = None

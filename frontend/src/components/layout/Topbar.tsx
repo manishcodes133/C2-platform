@@ -13,7 +13,6 @@ import {
   Wifi,
   Clock,
   ShieldCheck,
-  Bell,
 } from "lucide-react";
 
 type TopbarProps = {
@@ -105,11 +104,16 @@ export default function Topbar({ }: TopbarProps) {
   return (
     <div
       style={{
-        height: 68,
+        // Wraps onto extra rows instead of overflowing the page when the window is too narrow for all three groups.
+        minHeight: 68,
+        boxSizing: "border-box",
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "center",
         justifyContent: "space-between",
-        padding: "0 22px",
+        columnGap: 16,
+        rowGap: 6,
+        padding: "4px 22px",
 
         background: isDark
           ? "linear-gradient(180deg, rgba(6,12,24,0.85), rgba(8,24,38,0.75))"
@@ -171,6 +175,8 @@ export default function Topbar({ }: TopbarProps) {
       <div
         style={{
           display: "flex",
+          flexWrap: "wrap",
+          maxWidth: "100%",
           alignItems: "center",
           gap: 24,
 

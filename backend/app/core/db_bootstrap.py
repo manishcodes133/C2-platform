@@ -515,10 +515,7 @@ async def bootstrap_database(conn: AsyncConnection) -> None:
     await _bootstrap_admin_user(conn)
     await _bootstrap_operator_user(conn)
 
-    try:
-        await _bootstrap_default_receivers(conn)
-    except Exception as exc:
-        print(f"[bootstrap] Receiver bootstrap failed (non-fatal): {exc}")
+    # Default receiver stations are no longer seeded: their positions and statuses were not real data.
 
     try:
         await _bootstrap_default_flood_lights(conn)

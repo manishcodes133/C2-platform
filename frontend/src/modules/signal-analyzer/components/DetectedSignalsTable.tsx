@@ -1,8 +1,10 @@
 import { memo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Trash2 } from "lucide-react";
+import { EyeOff } from "lucide-react";
 import Card from "../../../components/ui/Card";
 import { useTheme } from "../../../context/ThemeContext";
+import PanelHeaderMeta from "./PanelHeaderMeta";
+import { DETECTED_SIGNALS_ROWS } from "./detectedSignalsLayout";
 import type { DecodioCarrier } from "../types/signalAnalyzer.types";
 
 // ---------------------------------------------------------------------------
@@ -114,6 +116,8 @@ function DetectedSignalsTable({
   useEffect(() => {
     const handleGlobalDismiss = (e: MouseEvent | KeyboardEvent) => {
       if (e instanceof KeyboardEvent && e.key === "Escape") {
+        // Tell the workspace this Escape was used to close the menu, so a maximized panel stays maximized.
+        if (document.querySelector("[data-dismissible-overlay]")) e.preventDefault();
         setContextMenu(null);
         return;
       }
@@ -152,7 +156,9 @@ function DetectedSignalsTable({
 
   const thStyle: React.CSSProperties = {
     textAlign: "left",
-    padding: "10px 12px",
+    padding: "0 12px",
+    height: "var(--ds-head-h)",
+    boxSizing: "border-box",
     borderBottom: `1px solid ${theme.colors.border}`,
     fontWeight: 600,
     fontSize: "12px",
@@ -164,7 +170,10 @@ function DetectedSignalsTable({
   };
 
   const tdStyle = (selected: boolean): React.CSSProperties => ({
-    padding: "8px 12px",
+    padding: "0 12px",
+    height: "var(--ds-row-h)",
+    boxSizing: "border-box",
+    lineHeight: 1.25,
     fontSize: "12px",
     whiteSpace: "nowrap",
     color: selected ? "#ffffff" : theme.colors.textPrimary,
@@ -191,13 +200,13 @@ function DetectedSignalsTable({
         padding: "16px",
       }}
     >
-      {/* Header */}
+      {/* Status and carrier count, rendered in the panel header beside the title */}
+      <PanelHeaderMeta>
       <div
         style={{
           display: "flex",
           alignItems: "center",
           gap: 8,
-          marginBottom: 12,
           flexShrink: 0,
         }}
       >
@@ -216,18 +225,6 @@ function DetectedSignalsTable({
         />
         <span
           style={{
-            fontWeight: 600,
-            fontSize: "15px",
-            color: theme.colors.primary,
-            fontFamily: theme.typography.fontFamily,
-            letterSpacing: "0.8px",
-            textTransform: "uppercase" as const,
-          }}
-        >
-          Detected Signals
-        </span>
-        <span
-          style={{
             fontSize: "11px",
             color: wsStatus === "connected" ? theme.colors.textSecondary : statusColor,
             fontWeight: 500,
@@ -238,7 +235,6 @@ function DetectedSignalsTable({
         </span>
         <span
           style={{
-            marginLeft: "auto",
             fontSize: "11px",
             color: theme.colors.textSecondary,
             fontFamily: theme.typography.fontFamily,
@@ -247,9 +243,10 @@ function DetectedSignalsTable({
           {carrierList.length} carriers
         </span>
       </div>
+      </PanelHeaderMeta>
 
       {/* Scrollable table wrapper */}
-      <div style={{ overflow: "auto", flex: 1, minHeight: 0 }}>
+      <div style={{ overflow: "auto", flex: "1 1 auto", minHeight: 0 }}>
         <table
           style={{
             width: "100%",
@@ -272,7 +269,9 @@ function DetectedSignalsTable({
                 <td
                   colSpan={COLUMNS.length}
                   style={{
-                    padding: "40px 20px",
+                    padding: 0,
+                    height: `calc(${DETECTED_SIGNALS_ROWS} * var(--ds-row-h))`,
+                    verticalAlign: "middle",
                     textAlign: "center",
                     color: theme.colors.textSecondary,
                     fontFamily: theme.typography.fontFamily,
@@ -496,6 +495,7 @@ function DetectedSignalsTable({
       {/* Right-click Context Menu */}
       {contextMenu && createPortal(
         <div
+          data-dismissible-overlay=""
           style={{
             position: "fixed",
             top: contextMenu.y,
@@ -515,6 +515,9 @@ function DetectedSignalsTable({
           }}
         >
           <button
+            type="button"
+            title="Hide from view"
+            aria-label="Hide from view"
             onClick={(e) => {
               e.stopPropagation();
               const carrier = contextMenu.carrier;
@@ -548,7 +551,7 @@ function DetectedSignalsTable({
               (e.currentTarget as HTMLElement).style.background = "transparent";
             }}
           >
-            <Trash2 size={15} />
+            <EyeOff size={15} aria-hidden="true" />
             <span>Hide from view</span>
           </button>
         </div>,

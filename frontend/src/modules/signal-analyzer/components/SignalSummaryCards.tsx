@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { Cpu, AlertTriangle, Airplay, Wifi, Radio, Satellite, Activity, Smartphone, HelpCircle, Layers } from "lucide-react";
 import SummaryCard from "./SummaryCard";
 import type { DecodioCarrier, SignalSummary, SignalSummaryItem } from "../types/signalAnalyzer.types";
@@ -318,15 +318,18 @@ export default function SignalSummaryCards({
   }, [summary, carriers, signals]);
 
   return (
-    <div
-      className="osa-summary-grid"
-      style={{
-        gap: 12,
-      }}
-    >
-      {cards.map((card) => (
-        <SummaryCard key={card.label} {...card} />
-      ))}
+    <div className="osa-summary-wrap">
+      <style>{`
+        .osa-summary-wrap{container-type:inline-size;min-width:0;overflow-x:auto;overflow-y:hidden;padding:.25rem;scrollbar-width:thin}
+        /* One row: tracks share the width equally and never shrink below the smallest card that still fits its content; beyond that the row scrolls inside the panel. */
+        .osa-summary-grid{--osa-min:4rem;--osa-gap:clamp(.125rem,.6cqw,.5rem);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(var(--osa-min),1fr);gap:var(--osa-gap);width:max(100%,calc(var(--osa-count) * var(--osa-min) + (var(--osa-count) - 1) * var(--osa-gap)))}
+        @container (max-width:8rem){.osa-summary-top-row{flex-direction:column;align-items:flex-start}.osa-summary-label{text-align:left!important}}
+      `}</style>
+      <div className="osa-summary-grid" style={{ "--osa-count": cards.length } as CSSProperties}>
+        {cards.map((card) => (
+          <SummaryCard key={card.label} {...card} />
+        ))}
+      </div>
     </div>
   );
 }

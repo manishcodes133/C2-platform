@@ -1,8 +1,10 @@
 import { memo, useMemo, useState, useEffect } from "react";
+import { Pause, Play } from "lucide-react";
 import Card from "../../../components/ui/Card";
 import FrequencyPowerCard from "../../../components/signal-analyzer/FrequencyPowerCard";
 import WaterfallCard from "../../../components/signal-analyzer/WaterfallCard";
 import { useTheme } from "../../../context/ThemeContext";
+import PanelHeaderMeta, { usePanelMaximized } from "./PanelHeaderMeta";
 import type { DisplayMode } from "../hooks/useDisplayMode";
 import type { SignalData } from "../../../types/signalAnalyzer";
 import type { DetectedSignal, DecodioCarrier } from "../types/signalAnalyzer.types";
@@ -43,15 +45,6 @@ const statusButtonStyle = (paused: boolean, theme: any) => ({
   fontFamily: theme.typography.fontFamily,
   fontSize: "12px",
 });
-
-function formatFrequencyText(minMhz: number, maxMhz: number) {
-  const center = (minMhz + maxMhz) / 2;
-  const span = maxMhz - minMhz;
-  return {
-    centerText: `${center.toFixed(3)} MHz`,
-    spanText: `${String(span)} MHz`,
-  };
-}
 
 export interface LiveMetadata {
   wsStatus: "disconnected" | "connecting" | "connected";
@@ -114,6 +107,7 @@ function RealTimeSpectrumPanel({
   onSelectCarrier,
 }: RealTimeSpectrumPanelProps) {
   const { theme } = useTheme();
+  const maximized = usePanelMaximized();
   const statusColor = dataStatus === "live" ? "#22c55e" : dataStatus === "server-disconnected" ? "#ef4444" : "#eab308";
   const statusLabel = {live: "LIVE DATA", waiting: "WAITING FOR DATA", stale: "STALE DATA", offline: "DEVICE OFFLINE", "server-disconnected": "SERVER DISCONNECTED"}[dataStatus];
 
@@ -210,19 +204,15 @@ function RealTimeSpectrumPanel({
   );
 
   return (
-    <div ref={cardRef} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
-      <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg, minHeight: 0 }}>
-        {/* Live Decodio Metadata Status Bar */}
+    <div ref={cardRef} style={{ display: "flex", flexDirection: "column", minHeight: 0, ...(maximized ? { height: "100%" } : {}) }}>
+      <Card style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg, minHeight: 0, ...(maximized ? { flex: "1 1 auto" } : {}) }}>
+        {/* Live Decodio metadata status, rendered in the panel header beside the title */}
         {liveMetadata && (
-          <div style={{
+          <PanelHeaderMeta><div style={{
             display: "flex",
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
             alignItems: "center",
-            gap: "16px",
-            padding: "8px 14px",
-            borderRadius: theme.radius.md,
-            background: theme.colors.surfaceAlt,
-            border: `1px solid ${theme.colors.border}`,
+            gap: "10px",
             fontSize: "12px",
             fontFamily: theme.typography.fontFamily,
             color: theme.colors.textPrimary,
@@ -251,82 +241,69 @@ function RealTimeSpectrumPanel({
             <div><span style={{ color: theme.colors.textSecondary }}>FPS:</span> <strong>{dataStatus === "live" ? liveMetadata.fps : 0}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>Frames:</span> <strong>{liveMetadata.frameCount.toLocaleString()}</strong></div>
             <div><span style={{ color: theme.colors.textSecondary }}>Updated:</span> <strong>{liveMetadata.lastTimestamp ? new Date(liveMetadata.lastTimestamp).toLocaleTimeString() : "—"}</strong></div>
-          </div>
+          </div></PanelHeaderMeta>
         )}
 
-        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: theme.spacing.lg, alignItems: "center" }}>
-          <div>
-            <div style={{
-              fontWeight: 600,
-              fontSize: "15px",
-              color: theme.colors.primary,
-              fontFamily: theme.typography.fontFamily,
-              letterSpacing: "0.8px",
-              textTransform: "uppercase" as const,
-              marginBottom: theme.spacing.xs
-            }}>
-              REAL-TIME VIEW
-              {deviceIds.length > 0 && <label style={{marginLeft: 12}}>Device <select aria-label="Spectrum device" value={selectedDeviceId ?? ""} onChange={e => onDeviceChange?.(e.target.value)}>{deviceIds.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-              <button type="button" onClick={onFollowDevice} style={{marginLeft: 12}}>Follow device</button>
-            </div>
-          </div>
+        {/* Single toolbar row: Spectrum | View Center | Span | Ref Level | Range */}
+        <div style={{ display: "flex", flexWrap: "nowrap", alignItems: "center", justifyContent: "space-between", width: "100%", minWidth: 0, gap: 6, whiteSpace: "nowrap", overflowX: "auto", scrollbarWidth: "thin" }}>
+          <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em", flex: "0 0 auto" }}>{displayMode === "waterfall" ? "Waterfall" : "Spectrum"}</div>
 
           {/* Compact horizontal controls: Center Freq | Span | Ref Level | Range */}
-          <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.md, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", flex: "0 0 auto", flexWrap: "nowrap", alignItems: "center", justifyContent: "flex-end", gap: 6, whiteSpace: "nowrap" }}>
             {/* Center Freq control */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>View Center</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 3, flex: "0 0 auto" }}>
+              <span style={{ color: theme.colors.textPrimary, fontSize: "12px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>View Center</span>
               <input
                 type="text"
                 value={centerFreq}
                 onChange={(e) => setCenterFreq(e.target.value)}
                 onBlur={handleCenterFreqSubmit}
                 onKeyDown={(e) => { if (e.key === "Enter") handleCenterFreqSubmit(); }}
-                style={{ width: "90px", padding: "4px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "13px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
+                style={{ width: "58px", padding: "2px 3px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "12px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
               />
-              <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
+              <span style={{ color: theme.colors.textSecondary, fontSize: "12px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
             </div>
 
             {/* Span control */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Span</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 3, flex: "0 0 auto" }}>
+              <span style={{ color: theme.colors.textPrimary, fontSize: "12px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Span</span>
               <input
                 type="text"
                 value={spanFreq}
                 onChange={(e) => setSpanFreq(e.target.value)}
                 onBlur={handleSpanFreqSubmit}
                 onKeyDown={(e) => { if (e.key === "Enter") handleSpanFreqSubmit(); }}
-                style={{ width: "70px", padding: "4px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "13px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
+                style={{ width: "38px", padding: "2px 3px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "12px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
               />
-              <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
+              <span style={{ color: theme.colors.textSecondary, fontSize: "12px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>MHz</span>
             </div>
 
             {/* Ref Level control */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Ref Level</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 3, flex: "0 0 auto" }}>
+              <span style={{ color: theme.colors.textPrimary, fontSize: "12px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Ref Level</span>
               <input
                 type="text"
                 value={refLevelInput}
                 onChange={(e) => setRefLevelInput(e.target.value)}
                 onBlur={handleRefLevelSubmit}
                 onKeyDown={(e) => { if (e.key === "Enter") handleRefLevelSubmit(); }}
-                style={{ width: "70px", padding: "4px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "13px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
+                style={{ width: "38px", padding: "2px 3px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "12px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
               />
-              <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>dBm</span>
+              <span style={{ color: theme.colors.textSecondary, fontSize: "12px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>dBm</span>
             </div>
 
             {/* Range control */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: theme.colors.textPrimary, fontSize: "13px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Range</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 3, flex: "0 0 auto" }}>
+              <span style={{ color: theme.colors.textPrimary, fontSize: "12px", fontWeight: 600, fontFamily: theme.typography.fontFamily }}>Range</span>
               <input
                 type="text"
                 value={displayRangeInput}
                 onChange={(e) => setDisplayRangeInput(e.target.value)}
                 onBlur={handleDisplayRangeSubmit}
                 onKeyDown={(e) => { if (e.key === "Enter") handleDisplayRangeSubmit(); }}
-                style={{ width: "70px", padding: "4px 8px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "13px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
+                style={{ width: "38px", padding: "2px 3px", border: `1px solid ${theme.colors.border}`, borderRadius: theme.radius.sm, background: theme.colors.surface, color: theme.colors.textPrimary, fontSize: "12px", fontFamily: "monospace", textAlign: "center", outline: "none" }}
               />
-              <span style={{ color: theme.colors.textSecondary, fontSize: "13px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>dB</span>
+              <span style={{ color: theme.colors.textSecondary, fontSize: "12px", fontWeight: 500, fontFamily: theme.typography.fontFamily }}>dB</span>
             </div>
           </div>
         </div>
@@ -335,8 +312,8 @@ function RealTimeSpectrumPanel({
           style={{
             display: "grid",
             gap: displayMode === "both" ? 20 : 0,
-            minHeight: displayMode === "both" ? 716 : 520,
-            height: displayMode === "both" ? 716 : 520,
+            minHeight: maximized ? (displayMode === "both" ? 660 : 320) : (displayMode === "both" ? 716 : 520),
+            ...(maximized ? { flex: "1 1 0" } : { height: displayMode === "both" ? 716 : 520 }),
             gridTemplateRows: displayMode === "both" ? "1fr 1fr" : "1fr",
           }}>
           {displayMode !== "waterfall" && (
@@ -350,6 +327,7 @@ function RealTimeSpectrumPanel({
               }}
             >
               <FrequencyPowerCard
+                hideTitle
                 spectrum={spectrum}
                 refLevel={refLevel}
                 displayRange={displayRange}
@@ -374,6 +352,7 @@ function RealTimeSpectrumPanel({
               }}
             >
               <WaterfallCard
+                hideTitle={displayMode === "waterfall"}
                 rows={waterfallRows}
                 timestamps={waterfallTimestamps}
                 refLevel={refLevel}
@@ -403,6 +382,11 @@ function RealTimeSpectrumPanel({
           <div>
             {/* <div style={{ fontWeight: 700, color: theme.colors.primary, marginBottom: theme.spacing.sm }}>Display Mode</div> */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+              {/* Device selection and follow stay functional; moved here to keep the toolbar single-line. */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginRight: "auto" }}>
+                {deviceIds.length > 0 && <label>Device <select aria-label="Spectrum device" value={selectedDeviceId ?? ""} onChange={e => onDeviceChange?.(e.target.value)}>{deviceIds.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+                <button type="button" onClick={onFollowDevice}>Follow device</button>
+              </div>
               <button type="button" onClick={() => setDisplayMode("waterfall")} style={buttonStyle(displayMode === "waterfall", theme)}>
                 Waterfall
               </button>
@@ -417,7 +401,7 @@ function RealTimeSpectrumPanel({
                 onClick={() => setPaused(!paused)}
                 style={statusButtonStyle(paused, theme)}
               >
-                {paused ? "▶ Resume" : "⏸ Pause"}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}{paused ? "Resume" : "Pause"}</span>
               </button>
             </div>
           </div>

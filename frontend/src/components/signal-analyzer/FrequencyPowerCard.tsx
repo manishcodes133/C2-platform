@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, memo, useMemo } from "react";
-import Card from "../ui/Card";
 import { useTheme } from "../../context/ThemeContext";
 import type { SignalData } from "../../types/signalAnalyzer";
 import { DisplayScale, AXIS_STYLE, calculatePlotDimensions } from "../../modules/signal-analyzer/constants/powerScale";
@@ -79,7 +78,9 @@ function FrequencyPowerCard({
   carriers,
   selectedStreamId,
   onSelectCarrier,
+  hideTitle = false,
 }: {
+  hideTitle?: boolean;
   spectrum: SignalData | null;
   refLevel: number;
   displayRange: number;
@@ -638,7 +639,7 @@ function FrequencyPowerCard({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.sm, height: "100%", minHeight: 0 }}>
-      <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Spectrum</div>
+      {!hideTitle && <div style={{ fontWeight: 800, color: theme.colors.primary, fontSize: "0.95em" }}>Spectrum</div>}
       <div style={{ width: "100%", flex: 1, minHeight: 320, display: "flex", flexDirection: "column" }}>
         <div ref={containerRef} style={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}>
           <canvas

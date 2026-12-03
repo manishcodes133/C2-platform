@@ -3,7 +3,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import type { SignalFilters } from "../types/signalAnalyzer.types";
 import FilterSection from "./FilterSection";
 import { quickTimeWindow } from "../filterTime";
-import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, SIGNAL_TYPE_OPTIONS, PROTOCOL_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
+import { BAND_OPTIONS, MODULATION_OPTIONS, QUICK_TIME_OPTIONS, PROTOCOL_OPTIONS, LOCATION_OPTIONS } from "../constants/filterOptions";
 
 function DualRangeSlider({
   min,
@@ -228,7 +228,7 @@ export default function SignalFiltersPanel({
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
-        justifyContent: "space-between",
+        justifyContent: "flex-start",
         gap: theme.spacing.md,
         padding: "16px",
         borderRadius: 10,
@@ -245,26 +245,13 @@ export default function SignalFiltersPanel({
         overflow: "visible",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
-        <div style={{
-          fontSize: "15px",
-          fontWeight: 600,
-          color: theme.colors.primary,
-          fontFamily: theme.typography.fontFamily,
-          letterSpacing: "0.8px",
-          textTransform: "uppercase"
-        }}>Signal Filters</div>
-      </div >
-
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          justifyContent: "space-between",
-          flex: 1,
+          justifyContent: "flex-start",
+          flex: "0 0 auto",
           gap: theme.spacing.md,
-          minHeight: "min-content",
-          flexShrink: 0,
         }}
       >
         <FilterSection title="Frequency Range">
@@ -596,7 +583,7 @@ export default function SignalFiltersPanel({
         </FilterSection>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 14, borderTop: `1px solid ${theme.colors.border}`, marginTop: 6, flexShrink: 0 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "14px 0 4px", borderTop: `1px solid ${theme.colors.border}`, marginTop: 6, flexShrink: 0 }}>
         <button
           type="button"
           onClick={onApply}
