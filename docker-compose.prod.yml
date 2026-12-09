@@ -34,8 +34,6 @@ services:
 
   backend:
     image: c2-backend:machine-binding-staged-20260915
-    secrets:
-      - c2_machine_agent
     container_name: c2_backend
     restart: unless-stopped
 
@@ -243,7 +241,3 @@ volumes:
   caddy_data:
 
   caddy_config:
-
-secrets:
-  c2_machine_agent:
-    file: ./.machine-binding/agent.key

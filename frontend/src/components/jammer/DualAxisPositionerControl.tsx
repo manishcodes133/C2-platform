@@ -29,7 +29,6 @@ import {
 import Apu3DViewer from "./Apu3DViewer";
 import { APU_HUD_CSS, buildApuHudVars } from "./apuHudStyles";
 import { useJammerTheme } from "../../context/JammerThemeContext";
-import { useLicense } from "../../context/LicenseContext";
 import HpmControl from "../hpm/HpmControl";
 import {
   dualApuApi,
@@ -200,7 +199,6 @@ export default function DualAxisPositionerControl({
   onCommand,
 }: DualAxisPositionerControlProps) {
   const { t } = useJammerTheme();
-  const { canFeature } = useLicense();
   const isDark = t.mode === "dark";
 
   const [status, setStatus] = useState<DualApuStatus | null>(null);
@@ -1417,9 +1415,8 @@ export default function DualAxisPositionerControl({
           </button>
         </div>
 
-        {/* HPM(s) mounted on this APU: its own module and license feature, not part of the jammer */}
-        {canFeature("hpm") &&
-          hpmAssets.map((hpm) => <HpmControl key={hpm.id} asset={hpm} onCommand={onCommand} />)}
+        {/* HPM(s) mounted on this APU: its own module, not part of the jammer */}
+        {hpmAssets.map((hpm) => <HpmControl key={hpm.id} asset={hpm} onCommand={onCommand} />)}
 
         {/* TABLE MODE */}
         <div className="apu-panel apu-control-panel">

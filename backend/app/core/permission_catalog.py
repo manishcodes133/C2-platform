@@ -1,5 +1,5 @@
 ﻿"""Assignable permissions for the current feature catalog. No implicit role grants."""
-from app.licensing.catalog import FEATURES
+from app.core.route_features import FEATURES
 
 
 def permission_catalog():

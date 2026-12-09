@@ -1,6 +1,5 @@
 import { getApiBaseUrl } from "./endpoints";
 import axios from "axios";
-import toast from "react-hot-toast";
 
 const resolveApiBaseUrl = () => {
   const configuredBaseUrl = (import.meta as any).env?.VITE_API_BASE_URL as string | undefined;
@@ -33,10 +32,6 @@ api.interceptors.response.use(
   (error) => {
     if (error?.response?.data?.detail?.code === 'AGREEMENT_REQUIRED') {
       window.dispatchEvent(new Event('agreement-required'));
-    }
-    if (String(error?.response?.data?.code || "").startsWith("LICENSE_")) {
-      toast.error(error.response.data.detail || "License access denied", { id: "license-error" });
-      if (!String(error.config?.url || "").startsWith("/licensing/")) window.dispatchEvent(new Event("license-denied"));
     }
     if (
       error?.response?.status === 401 &&

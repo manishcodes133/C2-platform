@@ -28,12 +28,6 @@ class Settings(BaseSettings):
     # Core
     # -----------------------------------------------------------------------
 
-    # Installation licensing: verification keys only; never configure private keys here.
-    LICENSE_ORGANIZATION_ID: str = ""
-    LICENSE_PUBLIC_KEYS: dict[str, str] = Field(default_factory=dict)
-    LICENSE_MACHINE_AGENT_URL: str = "http://host.docker.internal:8766/identity"
-    LICENSE_MACHINE_AGENT_SECRET_FILE: str = "/run/secrets/c2_machine_agent"
-
     # Explicit origins plus pinned destination addresses; empty means deny proxying.
     VMS_PROXY_ALLOWED_ORIGINS: list[str] = Field(default_factory=list)
     VMS_PROXY_ALLOWED_IPS: list[str] = Field(default_factory=list)

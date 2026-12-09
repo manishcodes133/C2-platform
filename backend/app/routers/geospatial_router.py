@@ -22,7 +22,7 @@ import asyncio
 
 @router.get('/offline-maps', response_model=OfflineMapConfig)
 async def get_offline_maps(response: Response, claims: dict = Depends(require_permission('geospatial', 'read'))):
-    # AccessGate enforces authenticated geospatial:read and licensing.
+    # AccessGate enforces authenticated geospatial:read.
     response.headers['Cache-Control'] = 'no-store'
     return await asyncio.to_thread(read_config)
 

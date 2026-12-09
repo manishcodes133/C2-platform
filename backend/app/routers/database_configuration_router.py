@@ -22,7 +22,7 @@ from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.core.database_configuration import database_url, deployment_values, read_saved, write_saved
-from app.licensing.readiness import check_runtime_role, check_schema
+from app.core.db_readiness import check_runtime_role
 from app.deps import require_admin_role
 from app.routers.auth_configuration_router import SafeValidationRoute
 
@@ -110,7 +110,6 @@ async def validate_runtime_database(values):
             await connection.execute(text('SET TRANSACTION READ ONLY'))
             try:
                 await check_runtime_role(connection)
-                await check_schema(connection)
             except RuntimeError as exc:
                 # These checks return fixed, administrator-actionable messages.
                 raise HTTPException(422, 'Database is not ready for C2: ' + str(exc)) from None

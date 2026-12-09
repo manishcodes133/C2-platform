@@ -45,8 +45,6 @@ services:
       RADAR_SIM_ENABLED: ${RADAR_SIM_ENABLED:-false}
       RADAR_SIM_HOST: ${RADAR_SIM_HOST:-host.docker.internal}
       RADAR_SIM_PORT: ${RADAR_SIM_PORT:-9100}
-      LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
-      LICENSE_MACHINE_AGENT_SECRET_FILE: /app/.machine-binding/agent.key
     ports:
       - "8000:8000"
       - "9300:9300"
@@ -60,8 +58,6 @@ services:
         condition: service_started
       kafka:
         condition: service_started
-    volumes:
-      - ./.machine-binding:/app/.machine-binding:ro
 
   trackfit:
     build:

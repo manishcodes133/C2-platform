@@ -18,8 +18,6 @@ router = APIRouter(prefix="/decodio", tags=["decodio"])
 @router.get("/streams/{stream_id}/samples")
 async def live_samples(stream_id: str, request: Request, _: dict = Depends(require_permission("decodio", "read"))):
     from app.integrations.decodio.narrowband import NarrowbandDecoder, read_packet, streaming_port
-    from app.licensing.runtime import require_capabilities
-    await require_capabilities("decodio")
     service = get_decodio_service(request)
     carrier = service.cache.streams.get(stream_id)
     if carrier is None:

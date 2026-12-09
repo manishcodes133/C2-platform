@@ -1,6 +1,4 @@
 import { Suspense, lazy } from "react";
-import { LicenseProvider, LicenseBoundary, useLicense } from "./context/LicenseContext";
-import LicensePage from "./pages/LicensePage";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -115,8 +113,7 @@ function ActiveAlertSocketListener() {
 }
 
 function GlobalAlertSocketListener() {
-  const { canFeature } = useLicense();
-  return canFeature("alerts") ? <ActiveAlertSocketListener /> : null;
+  return <ActiveAlertSocketListener />;
 }
 import MapPopupHost from "./features/mapPopup/components/MapPopupHost";
 
@@ -125,7 +122,6 @@ import MapPopupHost from "./features/mapPopup/components/MapPopupHost";
 export default function App() {
   return (
     <AuthProvider>
-      <LicenseProvider>
       <BrowserRouter>
         <SoftwareLegalProvider><AgreementGate>
         <GlobalAlertSocketListener />
@@ -143,8 +139,7 @@ export default function App() {
         <Suspense fallback={null}></Suspense>
 
         <Suspense fallback={<RouteFallback />}>
-          <LicenseBoundary><Routes>
-            <Route path="/license" element={<LicensePage />} />
+          <Routes>
             {/* ── Public routes (no layout) ── */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
@@ -161,7 +156,6 @@ export default function App() {
             {/* ── Layout routes — AppLayout stays mounted, only content swaps ── */}
             <Route element={<AppLayoutRoute />}>
               {/* Admin routes */}
-              <Route path="/admin/license" element={<ProtectedRoute requiredRoles={["ADMIN"]}><LicensePage /></ProtectedRoute>} />
               <Route path="/admin/database" element={<ProtectedRoute requiredRoles={["ADMIN"]}><DatabaseConfigurationPage /></ProtectedRoute>} />
               <Route
                 path="/admin"
@@ -550,11 +544,10 @@ export default function App() {
 
             {/* Catch-all */}
             <Route path="*" element={<FallbackRedirect />} />
-          </Routes></LicenseBoundary>
+          </Routes>
         </Suspense>
         </AgreementGate></SoftwareLegalProvider>
       </BrowserRouter>
-      </LicenseProvider>
     </AuthProvider>
   );
 }

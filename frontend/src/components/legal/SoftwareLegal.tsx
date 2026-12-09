@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
-import { useLicense } from '../../context/LicenseContext';
 import { useTheme } from '../../context/ThemeContext';
 import './SoftwareLegal.css';
 
@@ -38,7 +37,6 @@ function LegalModal({ children, title, onClose }: { children: ReactNode; title: 
 
 export function SoftwareLegalProvider({ children }: { children: ReactNode }) {
   const { user, loading, logout } = useAuth();
-  const { state: license, loading: licenseLoading } = useLicense();
   const [doc, setDoc] = useState<Agreement | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [view, setView] = useState<'about' | 'agreement' | null>(null);
@@ -91,9 +89,6 @@ export function SoftwareLegalProvider({ children }: { children: ReactNode }) {
       if (err?.response?.status === 409) { setAgreed(false); retry(); }
     } finally { setBusy(false); }
   };
-  const status = licenseLoading ? 'Checking…' : license.code === 'LICENSE_EXPIRED' ||
-    (license.license && Date.parse(license.license.expires_at) <= Date.now()) ? 'Expired' :
-    license.valid ? (/trial/i.test(license.license?.edition || '') ? 'Trial' : 'Licensed') : 'Not active';
   const showAgreement = required || view === 'agreement';
   return <LegalContext.Provider value={{ openAbout: () => setView('about'), openAgreement: () => setView('agreement'), ready, retry, error }}>
     {children}
@@ -119,8 +114,7 @@ export function SoftwareLegalProvider({ children }: { children: ReactNode }) {
     {!required && view === 'about' && <LegalModal title="About Software" onClose={() => setView(null)}>
       <div className="legal-about"><h2>{doc?.application_name || 'C2 Platform'}</h2>
         <dl><dt>Version</dt><dd>{doc?.application_version || 'Unavailable'}</dd>
-          <dt>Developed by</dt><dd>Dynasoft Applied Systems Pvt. Ltd.</dd>
-          <dt>License status</dt><dd>{user ? status : 'Sign in to view license status'}</dd></dl>
+          <dt>Developed by</dt><dd>Dynasoft Applied Systems Pvt. Ltd.</dd></dl>
         <p>© 2026 Dynasoft Applied Systems Pvt. Ltd.<br />All Rights Reserved.</p>
         <button type="button" className="legal-primary" onClick={() => setView('agreement')}>View License Agreement</button>
       </div>

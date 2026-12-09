@@ -7,7 +7,7 @@ Status: optional backend support, disabled by default. The directory-user and ap
 - Existing C2 accounts can authenticate their passwords against Microsoft Active Directory or another LDAP server using a **full directory distinguished name (DN)**.
 - LDAPS (normally port 636), or mandatory StartTLS (normally port 389), with certificate and hostname validation. Plaintext LDAP and insecure certificate bypasses are not supported.
 - Users enter their existing C2 username/email and directory password on the existing login page. User-supplied input is not interpolated into an LDAP search or DN.
-- Explicit links use the C2 user UUID, so matching names/emails cannot silently take over a local account. C2 activation, roles, permissions, licensing and mobile-device checks continue to apply.
+- Explicit links use the C2 user UUID, so matching names/emails cannot silently take over a local account. C2 activation, roles, permissions and mobile-device checks continue to apply.
 - Directory passwords are neither stored nor hashed into C2. Each login performs a bind; connections are closed afterward, without referral following.
 - Directory failures never fall back to the linked account's local password. Password changes and recovery for linked accounts are handled by the organization, not by C2.
 - Directory sessions expire after 15 minutes by default (configurable 1–60 minutes, capped by C2's token lifetime). Local session duration is unchanged. Identity-link/provider changes invalidate existing session stamps.

@@ -236,14 +236,11 @@ from app.core.mode_manager import set_app_instance
 set_app_instance(app)
 app.add_middleware(SlowAPIMiddleware)
 
-from app.licensing.api import router as licensing_router
-from app.licensing.codec import LicenseError
-from app.licensing.enforcement import LicenseMiddleware, license_exception_handler, database_exception_handler
+from app.core.error_handlers import database_exception_handler
+from app.routers.tracking_authorization_router import router as tracking_authorization_router
 from sqlalchemy.exc import DBAPIError
-app.include_router(licensing_router)
-app.add_exception_handler(LicenseError, license_exception_handler)
+app.include_router(tracking_authorization_router)
 app.add_exception_handler(DBAPIError, database_exception_handler)
-# app.add_middleware(LicenseMiddleware, owner=app)
 from app.core.access_gate import AccessGate
 # app.add_middleware(AccessGate, owner=app)
 
@@ -1090,10 +1087,8 @@ async def readyz() -> dict[str, object]:
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
-            from app.licensing.readiness import check_schema
-            await check_schema(conn)
             if settings.ENVIRONMENT.lower() != "development":
-                from app.licensing.readiness import check_runtime_role
+                from app.core.db_readiness import check_runtime_role
                 await check_runtime_role(conn)
         checks["database"] = "ok"
     except Exception as exc:
@@ -1141,7 +1136,7 @@ async def startup_services() -> None:
 
 
     # Schema and bootstrap accounts are explicit deployment steps, never runtime DDL.
-    from app.licensing.runtime import register, register_worker
+    from app.core.service_runtime import register_worker
     from app.services.electric_fence_poller import electric_fence_poll_loop
     manager.loop = asyncio.get_running_loop()
     signal_stream_hub.loop = asyncio.get_running_loop()
@@ -1249,20 +1244,20 @@ async def startup_services() -> None:
     except Exception as exc:
         print(f"[STARTUP] Audit log writer start failed: {exc}")
 
-    # Milestone alarm poller — Milestone is pull-based; licensed under 'vms'.
-    # Stopped by licensing stop_all() in shutdown_services.
+    # Milestone alarm poller — Milestone is pull-based.
+    # Stopped by service_runtime.stop_all() in shutdown_services.
     try:
         from app.modules.vms.services.milestone_event_poller import milestone_event_poll_loop
-        await register_worker("milestone_event_poller", ("vms",), milestone_event_poll_loop)
+        await register_worker("milestone_event_poller", milestone_event_poll_loop)
         print("[STARTUP] Milestone event poller registered")
     except Exception as exc:
         print(f"[STARTUP] Milestone event poller failed to register: {exc}")
 
     # Native camera MediaMTX path restore — adds missing native paths only (never
-    # patches or removes; i2V/Milestone paths untouched). Licensed under 'vms'.
+    # patches or removes; i2V/Milestone paths untouched).
     try:
         from app.modules.vms.services.native_camera_service import native_path_restore_loop
-        await register_worker("native_camera_path_restore", ("vms",), native_path_restore_loop)
+        await register_worker("native_camera_path_restore", native_path_restore_loop)
         print("[STARTUP] Native camera path restore registered")
     except Exception as exc:
         print(f"[STARTUP] Native camera path restore failed to register: {exc}")
@@ -1306,7 +1301,7 @@ async def shutdown_services() -> None:
 
         print("[SHUTDOWN] APU automatic tracking monitor stopped")
 
-    from app.licensing.runtime import stop_all
+    from app.core.service_runtime import stop_all
     await stop_all()
     task = getattr(app.state, "media_watchdog", None)
     if task:

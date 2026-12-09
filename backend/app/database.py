@@ -109,15 +109,8 @@ SessionLocal = sessionmaker(
 # ── Declarative base ───────────────────────────────────────────────────────────
 
 Base = declarative_base()
-from app.licensing.storage import register_tables
-register_tables(Base.metadata)
 from app.legal.storage import register_tables as register_agreement_tables
 register_agreement_tables(Base.metadata)
-
-# Both web requests and background worker connections verify signed license state.
-from app.licensing.enforcement import register_insert_verification
-register_insert_verification(engine.sync_engine)
-register_insert_verification(sync_engine)
 
 # ── FastAPI dependency ─────────────────────────────────────────────────────────
 

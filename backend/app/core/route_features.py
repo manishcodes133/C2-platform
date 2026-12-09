@@ -1,6 +1,12 @@
-"""Explicit page/API entitlement relationship; new modules fail closed."""
-# Shared APIs can serve multiple pages. A grant permits the API only when at least
-# one of its consuming pages is granted; browser-supplied route headers are ignored.
+"""Route -> permission resource mapping used by AccessGate (RBAC).
+
+Each endpoint resolves to one resource ("feature"); AccessGate then requires
+``<feature>:read`` or ``<feature>:write``. Unknown endpoints resolve to None and
+are denied, so new modules fail closed until they are mapped here.
+"""
+from starlette.routing import Match
+
+# Page -> resources it uses. Kept as the source of the assignable resource list.
 PAGE_FEATURES = {
     '/admin/database': ['system'],
     '/admin': ['assets'],
@@ -33,8 +39,6 @@ PAGE_FEATURES = {
     '/operator/reporting/create': ['reports'], '/operator/reporting/preview': ['reports'],
     '/operator/reporting/success': ['reports'],
 }
-LEGACY_RADAR_PAGES = {'/operator/anti-drone', '/operator/tactical-radar', '/operator/tracking', '/operator/fusion'}
-RADAR_SCREEN_PAGES = {'/screen/radar', '/screen/map', '/screen/events', '/screen/threat'}
 FEATURES = sorted({f for features in PAGE_FEATURES.values() for f in features} | {'audit', 'system', 'simulator'})
 
 
@@ -82,37 +86,29 @@ def feature_for_endpoint(endpoint, path):
     return None
 
 
-def permitted(payload, feature):
-    if feature in ('audit', 'rule_engine', 'hpm'):  # DEV ONLY - remove before commit
-        return True
-    return feature in payload['features'] and any(
-        feature in PAGE_FEATURES.get(page, []) for page in payload['pages'])
+def route_feature(owner, scope):
+    """Resolve the endpoint the router will actually use, then map it to a resource.
 
-
-def validate_catalog(payload):
-    from .codec import fail
-    # Accept historical signed grants for removed pages without re-enabling them.
-    retired_pages = {'/operator/interception', '/operator/simulation-testing', '/operator/simulation', '/crfs/live', '/admin/command-center', '/admin/overview'}
-    if set(payload['features']) - set(FEATURES) or set(payload['pages']) - set(PAGE_FEATURES) - retired_pages - LEGACY_RADAR_PAGES - RADAR_SCREEN_PAGES:
-        fail('LICENSE_ENTITLEMENTS_UNKNOWN', 'License contains unsupported features or pages.')
-
-
-SHARED_SOCKET_PATHS = {'/ws/alerts', '/ws/rf-data', '/ws/rf', '/ws/assets', '/ws/vehicles'}
-
-
-def shared_message_allowed(payload, message):
-    """Legacy broadcast sockets carry several modules; never trust their URL alone."""
-    if not isinstance(message, dict):
-        return False
-    kind = str(message.get('type') or message.get('event') or '').lower()
-    if kind in {'ping', 'pong', 'connected'}:
-        return True
-    for prefix, feature in [('vms', 'vms'), ('crfs', 'crfs'), ('decodio', 'decodio'),
-                            ('incident', 'vms'), ('df', 'direction_finder'), ('triangulation', 'direction_finder'),
-                            ('asset', 'assets'), ('vehicle', 'vehicle'), ('radar', 'radar'),
-                            ('rf', 'rf'), ('sop', 'sop'), ('alert', 'alerts'), ('track', 'tracking'), ('tracking', 'tracking')]:
-        if kind.startswith(prefix + '_') or kind == prefix:
-            return permitted(payload, feature)
-    if kind.startswith('fusion'):
-        return all(permitted(payload, feature) for feature in ('tracking', 'radar', 'rf', 'vms'))
-    return False
+    Includes Starlette's trailing-slash redirect. Never grants from URL prefixes.
+    """
+    partial = False
+    for route in owner.routes:
+        match, child = route.matches(scope)
+        if match == Match.FULL:
+            return feature_for_endpoint(child.get('endpoint', getattr(route, 'endpoint', None)),
+                                        scope['path'].rstrip('/') or '/')
+        partial = partial or match == Match.PARTIAL
+    # A method mismatch takes precedence over slash redirects in Starlette.
+    if partial or scope['type'] != 'http' or not owner.router.redirect_slashes or scope['path'] == '/':
+        return None
+    redirect_scope = dict(scope)
+    redirect_scope['path'] = (scope['path'].rstrip('/') if scope['path'].endswith('/')
+                              else scope['path'] + '/')
+    for route in owner.routes:
+        match, child = route.matches(redirect_scope)
+        # Several methods may be registered separately on the same path; the
+        # redirected request selects FULL even after an earlier PARTIAL match.
+        if match == Match.FULL:
+            return feature_for_endpoint(child.get('endpoint', getattr(route, 'endpoint', None)),
+                                        redirect_scope['path'].rstrip('/') or '/')
+    return None

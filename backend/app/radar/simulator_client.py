@@ -344,9 +344,6 @@ async def _client_loop() -> None:
 # ── Public API ────────────────────────────────────────────────────────────────
 
 async def start_simulator_client() -> None:
-    from app.licensing.runtime import require_capabilities
-    await require_capabilities('radar','simulator','mode')
-
     """
     Start the TCP client as a background asyncio task.
     Called when SIMULATOR mode is activated.

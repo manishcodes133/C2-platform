@@ -9,12 +9,10 @@ from app.features.intelli_search.schemas import ChatRequest, ChatResponse
 from app.features.intelli_search.service import IntelliSearchService
 
 from app.core.session_guard import allowed
-from app.licensing.runtime import require_capabilities
 
 async def require_search_sources(claims, *features):
     if not all(allowed(claims, feature, 'read') for feature in features):
         raise HTTPException(403, 'Search requires read access to its source data')
-    await require_capabilities(*features)
 
 logger = logging.getLogger(__name__)
 

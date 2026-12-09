@@ -9,5 +9,6 @@ COPY app/config.py app/main.py app/schemas.py /app/app/
 COPY app/core/sso.py app/core/sso_config.py app/core/access_gate.py app/core/session_guard.py app/core/auth_configuration.py /app/app/core/
 COPY app/routers/sso_router.py app/routers/auth_router.py app/routers/users_router.py app/routers/auth_configuration_router.py /app/app/routers/
 COPY app/services/user_directory_service.py /app/app/services/
-COPY app/licensing/enforcement.py app/licensing/catalog.py /app/app/licensing/
+COPY app/core/route_features.py app/core/error_handlers.py /app/app/core/
+COPY app/routers/tracking_authorization_router.py /app/app/routers/
 USER 10001

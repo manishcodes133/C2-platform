@@ -5,8 +5,8 @@ every MILESTONE_EVENT_POLL_INTERVAL seconds (default 12) through the existing
 VMSService.sync_events_from_provider(), so dedup, camera filtering, alert
 creation and WebSocket broadcast all stay in EventService.ingest_event().
 
-Started from main.py via licensing.runtime.register_worker under the 'vms'
-feature, which also prevents a second instance and stops it on shutdown.
+Started from main.py via core.service_runtime.register_worker, which also
+prevents a second instance and stops it on shutdown.
 """
 import asyncio
 import logging

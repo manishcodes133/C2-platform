@@ -828,7 +828,7 @@ async def restore_native_paths(session_factory=None) -> dict:
 
 
 async def native_path_restore_loop(interval: float = RESTORE_INTERVAL_SECONDS, session_factory=None) -> None:
-    """Licensed worker: restore once at start, then every ``interval`` seconds."""
+    """Background worker: restore once at start, then every ``interval`` seconds."""
     while True:
         try:
             stats = await restore_native_paths(session_factory)

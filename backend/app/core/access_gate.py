@@ -1,6 +1,6 @@
 """Default-deny identity/permission boundary for every registered HTTP/socket route.
 
-Licensing is an additional, independent boundary. No operational imports at import time.
+No operational imports at import time.
 """
 import asyncio
 import hmac
@@ -15,7 +15,7 @@ from starlette.routing import Match
 
 from app.config import settings
 from app.core.session_guard import live_claims, allowed, csrf_for_token
-from app.licensing.catalog import feature_for_endpoint
+from app.core.route_features import route_feature
 
 PUBLIC = {('/api/vms/media-authorize', 'POST'), ('/health', 'GET'), ('/healthz', 'GET'), ('/readyz', 'GET'),
           ('/auth/login', 'POST'), ('/auth/password-reset/request', 'POST'),
@@ -23,7 +23,9 @@ PUBLIC = {('/api/vms/media-authorize', 'POST'), ('/health', 'GET'), ('/healthz',
           ('/auth/sso/entra/start', 'GET'), ('/auth/sso/entra/callback', 'GET'),
           ('/auth/sso/windows/start', 'GET'), ('/auth/sso/windows/callback', 'GET')}
 PUBLIC.add(('/legal/agreement', 'GET'))
-USER_RECOVERY = {'/auth/me', '/auth/logout', '/auth/change-password', '/licensing/status'}
+USER_RECOVERY = {'/auth/me', '/auth/logout', '/auth/change-password'}
+# TrackFit introspection checks tracking:write itself; legacy path kept for deployed instances.
+TRACKING_AUTHORIZATION = {'/auth/authorize/tracking', '/licensing/authorize/tracking'}
 AGREEMENT_ENDPOINTS = {('/legal/acceptance', 'GET'), ('/legal/acceptance', 'POST')}
 
 
@@ -78,14 +80,13 @@ class AccessGate:
         if path not in USER_RECOVERY:
             from app.core.software_agreement import require_acceptance
             await require_acceptance(claims['sub'])
-        if path in USER_RECOVERY or path == '/licensing/authorize/tracking':
+        if path in USER_RECOVERY or path in TRACKING_AUTHORIZATION:
             return
-        if path.startswith('/licensing/') or path == '/auth/register':
+        if path == '/auth/register':
             if claims['role'] != 'ADMIN':
                 raise HTTPException(403, 'Administrator role required')
             return
-        from app.licensing.enforcement import LicenseMiddleware
-        feature = LicenseMiddleware(self.app, self.owner).route_feature(scope)
+        feature = route_feature(self.owner, scope)
         # Query bodies use POST, but search only reads operational data.
         read_query = (scope['type'] == 'http' and scope.get('method') == 'POST'
                       and path == '/api/intelli-search/chat' and feature == 'intelli_search')

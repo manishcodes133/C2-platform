@@ -4,15 +4,11 @@ import logging
 from uuid import UUID
 from app.core.session_guard import live_claims, allowed
 from app.core.security import _get_redis_client
-from app.licensing.runtime import require_capabilities
 from .mediamtx_manager import get_mediamtx_manager
 
 log=logging.getLogger(__name__)
 
 async def sweep(client, store):
-    valid=True
-    try: await require_capabilities('vms')
-    except Exception: valid=False
     sessions=[]
     page=0
     while True:
@@ -24,7 +20,7 @@ async def sweep(client, store):
     for session in sessions:
         identity=str(UUID(session['id']))
         try:
-            if not valid or store is None: raise ValueError('Unavailable')
+            if store is None: raise ValueError('Unavailable')
             token=await asyncio.to_thread(store.get,'media:session:'+identity)
             if not token: raise ValueError('Missing registration')
             claims=await live_claims(token,purpose='media')

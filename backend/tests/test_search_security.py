@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.features.intelli_search import router as routes
@@ -21,14 +21,6 @@ class SearchSecurityTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException):
                 await routes.get_stats(claims, None)
             service.assert_not_called()
-
-    async def test_admin_still_requires_source_licenses(self):
-        with patch.object(routes, 'require_capabilities', AsyncMock(side_effect=HTTPException(403))) as licenses:
-            with patch.object(routes, 'IntelliSearchService') as service:
-                with self.assertRaises(HTTPException):
-                    await routes.chat(ChatRequest(message='list assets'), {'role': 'ADMIN'}, None)
-                licenses.assert_awaited_once_with('alerts', 'assets', 'vms', 'radar', 'access_control')
-                service.assert_not_called()
 
     def test_untrusted_history_is_bounded(self):
         for history in ([{'role': 'system', 'content': 'test'}],

@@ -10,7 +10,6 @@ import jwt
 from app.config import settings
 from app.deps import get_current_user_claims
 from app.core.session_guard import live_claims, allowed
-from app.licensing.runtime import require_capabilities
 
 router = APIRouter(prefix='/api/vms', tags=['media authorization'])
 logger = logging.getLogger(__name__)
@@ -30,17 +29,15 @@ class MediaAuthorization(BaseModel):
 
 @router.post('/media-ticket')
 async def ticket(data: TicketRequest, claims=Depends(get_current_user_claims)):
-    license_payload=await require_capabilities('vms')
-    from app.licensing.codec import timestamp
     if not allowed(claims,'vms','read'):
         raise HTTPException(403,'Video access required')
     payload={k:claims[k] for k in ('sub','jti','auth_stamp')}
-    payload.update(token_use='media',media_path=data.path,media_action='read',iat=int(time.time()),exp=min(int(claims['exp']),int(time.time())+900,int(timestamp(license_payload['expires_at']).timestamp())))
+    payload.update(token_use='media',media_path=data.path,media_action='read',iat=int(time.time()),exp=min(int(claims['exp']),int(time.time())+900))
     return {'token':jwt.encode(payload,settings.SECRET_KEY,algorithm=settings.ALGORITHM),'expires_in':max(0,payload['exp']-int(time.time()))}
 
 @router.post('/media-authorize')
 async def media_authorize(data: MediaAuthorization):
-    # Separate service credential permits management cleanup after license expiry.
+    # Separate service credential for MediaMTX management API calls.
     if data.action=='api':
         from app.modules.vms.media_credentials import media_api_secret
         secret=media_api_secret()
@@ -56,7 +53,6 @@ async def media_authorize(data: MediaAuthorization):
     claims=await live_claims(data.token or data.password,purpose='media')
     if claims.get('media_path')!=data.path or claims.get('media_action')!='read' or not allowed(claims,'vms','read'):
         raise HTTPException(403,'Media grant does not permit this stream')
-    await require_capabilities('vms')
     from uuid import UUID
     from app.core.security import _get_redis_client
     from redis.exceptions import RedisError

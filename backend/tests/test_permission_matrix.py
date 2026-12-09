@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from app.core.permission_catalog import permission_catalog
-from app.licensing.catalog import FEATURES
+from app.core.route_features import FEATURES
 from app.database import get_db
 from app.deps import get_current_user_claims
 from app.routers.permissions_router import router as permissions

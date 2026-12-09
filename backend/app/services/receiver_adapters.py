@@ -64,8 +64,6 @@ class GNURadioAdapter(BaseReceiverAdapter):
 class DecodioAdapter(BaseReceiverAdapter):
     async def connect(self, host: str | None, port: int | None) -> None:
         from app.core.app_lifecycle import get_decodio_service_instance
-        from app.licensing.runtime import require_capabilities
-        await require_capabilities("decodio")
         service = get_decodio_service_instance()
         if service is None:
             raise ValueError("Configure an active signal analyzer asset first")

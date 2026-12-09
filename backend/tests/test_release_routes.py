@@ -55,7 +55,6 @@ class RegisteredRouteTests(unittest.TestCase):
             for identity, role, name in ((cls.admin,1,'release-admin'),(cls.operator,2,'release-operator')):
                 db.execute(text('INSERT INTO users(id,username,email,hashed_password,is_active,role_id,is_mobile_user) VALUES(CAST(:id AS uuid),:name,:email,:hash,true,:role,false)'),
                            dict(id=identity,name=name,email=name+'@example.invalid',hash=hash_password('DisposablePass123!'),role=role))
-            db.execute(text((Path(__file__).resolve().parents[1]/'app/licensing/schema.sql').read_text()))
         class RedisDouble:
             def __init__(self): self.values={}
             def get(self,key): return self.values.get(key)
@@ -108,11 +107,11 @@ class RegisteredRouteTests(unittest.TestCase):
 
     def test_live_role_active_password_and_csrf(self):
         token=self.login()
-        self.assertEqual(self.client.get('/licensing/catalog').status_code,200)
-        self.assertEqual(self.client.post('/licensing/import',json={'token':'bad'},headers={'X-CSRF-Token':'wrong'}).status_code,403)
-        self.assertEqual(self.client.post('/licensing/import',json={'token':'bad'},headers={'Origin':'http://localhost:3001'}).status_code,403)
+        self.assertEqual(self.client.get('/permissions/catalog').status_code,200)
+        self.assertEqual(self.client.post('/permissions/sync-catalog',headers={'X-CSRF-Token':'wrong'}).status_code,403)
+        self.assertEqual(self.client.post('/permissions/sync-catalog',headers={'Origin':'http://localhost:3001'}).status_code,403)
         with self.engine.begin() as db: db.execute(self.text('UPDATE users SET role_id=2 WHERE id=CAST(:id AS uuid)'),{'id':self.admin})
-        self.assertEqual(self.client.get('/licensing/catalog').status_code,403)
+        self.assertEqual(self.client.get('/permissions/catalog').status_code,403)
         with self.engine.begin() as db: db.execute(self.text('UPDATE users SET is_active=false WHERE id=CAST(:id AS uuid)'),{'id':self.admin})
         self.assertEqual(self.client.get('/auth/me').status_code,401)
         with self.engine.begin() as db: db.execute(self.text("UPDATE users SET is_active=true,hashed_password=hashed_password || 'changed' WHERE id=CAST(:id AS uuid)"),{'id':self.admin})
@@ -136,7 +135,7 @@ class RegisteredRouteTests(unittest.TestCase):
 
     def test_operator_cannot_use_unprotected_operational_routes(self):
         self.login('release-operator')
-        for path in ('/system/health','/api/access-logs/1/details','/api/vms/mediamtx/paths','/licensing/catalog'):
+        for path in ('/system/health','/api/access-logs/1/details','/api/vms/mediamtx/paths','/permissions/catalog'):
             self.assertEqual(self.client.get(path).status_code,403,path)
 
 
@@ -148,47 +147,23 @@ class RegisteredRouteTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/vms/media-authorize', json={**data, 'password': 'wrong'}).status_code, 401)
 
     def test_media_ticket_scope_and_live_session(self):
-        from unittest.mock import AsyncMock
-        from app.modules.vms.api import media_security
-        from app.core.security import _get_redis_client
         token=self.login()
-        with patch.object(media_security,'require_capabilities',new=AsyncMock(return_value={})):
-            # Licensing middleware is intentionally left active: missing license blocks minting.
-            self.assertEqual(self.client.post('/api/vms/media-ticket',json={'path':'camera_1'}).status_code,403)
-            import jwt
-            from app.config import settings
-            claims=jwt.decode(token,settings.SECRET_KEY,algorithms=[settings.ALGORITHM])
-            claims.update(token_use='media',media_path='camera_1',media_action='read')
-            media=jwt.encode(claims,settings.SECRET_KEY,algorithm=settings.ALGORITHM)
-            data={'id':str(uuid4()),'action':'read','protocol':'webrtc','path':'camera_1','token':media}
-            self.assertEqual(self.client.post('/api/vms/media-authorize',json=data).status_code,200)
-            self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'path':'camera_2'}).status_code,403)
-            self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'action':'publish'}).status_code,403)
-            self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'token':token}).status_code,401)
-            self.assertEqual(self.client.get('/licensing/catalog',headers={'Authorization':'Bearer '+media}).status_code,401)
-            self.assertEqual(self.client.post('/auth/logout').status_code,200)
-            self.assertEqual(self.client.post('/api/vms/media-authorize',json=data).status_code,401)
+        import jwt
+        from app.config import settings
+        claims=jwt.decode(token,settings.SECRET_KEY,algorithms=[settings.ALGORITHM])
+        claims.update(token_use='media',media_path='camera_1',media_action='read')
+        media=jwt.encode(claims,settings.SECRET_KEY,algorithm=settings.ALGORITHM)
+        data={'id':str(uuid4()),'action':'read','protocol':'webrtc','path':'camera_1','token':media}
+        self.assertEqual(self.client.post('/api/vms/media-authorize',json=data).status_code,200)
+        self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'path':'camera_2'}).status_code,403)
+        self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'action':'publish'}).status_code,403)
+        self.assertEqual(self.client.post('/api/vms/media-authorize',json={**data,'token':token}).status_code,401)
+        self.assertEqual(self.client.post('/auth/logout').status_code,200)
+        self.assertEqual(self.client.post('/api/vms/media-authorize',json=data).status_code,401)
 
-    def test_background_supervision_and_media_kick(self):
-        from unittest.mock import AsyncMock
-        from app.licensing import runtime
-        from app.licensing.codec import LicenseError
+    def test_media_kick_without_session_store(self):
         from app.modules.vms.services import media_watchdog
         async def scenario():
-            state={'valid':False}; calls=[]
-            async def guard(*args):
-                if not state['valid']: raise LicenseError('LICENSE_REVOKED','revoked')
-                return {}
-            async def start(): calls.append('start')
-            async def stop(): calls.append('stop')
-            with patch.object(runtime,'require_capabilities',side_effect=guard):
-                task=asyncio.create_task(runtime.supervise('test',('vms',),start,stop,interval=.01))
-                await asyncio.sleep(.025); self.assertEqual(calls,[])
-                state['valid']=True;await asyncio.sleep(.025);self.assertEqual(calls,['start'])
-                state['valid']=False;await asyncio.sleep(.025);self.assertEqual(calls,['start','stop'])
-                state['valid']=True;await asyncio.sleep(.025);self.assertEqual(calls,['start','stop','start'])
-                task.cancel();await asyncio.gather(task,return_exceptions=True)
-                self.assertEqual(calls[-1],'stop')
             import httpx
             identity=str(uuid4())
             class Client:
@@ -199,22 +174,6 @@ class RegisteredRouteTests(unittest.TestCase):
                     self.kicked.append(path)
                     return httpx.Response(200,request=httpx.Request('POST','http://test'))
             client=Client()
-            with patch.object(media_watchdog,'require_capabilities',side_effect=LicenseError('LICENSE_REVOKED','revoked')):
-                await media_watchdog.sweep(client,None)
+            await media_watchdog.sweep(client,None)
             self.assertEqual(client.kicked,['/v3/webrtc/sessions/kick/'+identity])
-        asyncio.run(scenario())
-
-
-    def test_radar_entry_points_require_capabilities_before_start(self):
-        from app.licensing import runtime
-        from app.licensing.codec import LicenseError
-        from app.radar.tcp_server import start_radar_tcp_server
-        from app.radar.simulator_client import start_simulator_client
-        from app.radar.multi_simulator_client import start_multi_simulator_client
-        from unittest.mock import AsyncMock
-        async def scenario():
-            with patch.object(runtime,'require_capabilities',new=AsyncMock(side_effect=LicenseError('LICENSE_REVOKED','revoked'))) as guard:
-                for start in (start_radar_tcp_server,start_simulator_client,start_multi_simulator_client):
-                    with self.assertRaises(LicenseError): await start()
-                self.assertEqual(guard.await_count,3)
         asyncio.run(scenario())

@@ -52,10 +52,7 @@ services:
       BACKEND_CORS_ORIGIN_REGEX: "(?!)"
       RADAR_SIM_ENABLED: "false"
       LDAP_ENABLED: "false"
-      LICENSE_MACHINE_AGENT_URL: http://host.docker.internal:8766/identity
-      LICENSE_MACHINE_AGENT_SECRET_FILE: /run/secrets/c2_machine_agent
     secrets:
-      - c2_machine_agent
       - c2_db_password
       - c2_redis_password
       - c2_session_key
@@ -78,12 +75,6 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 secrets:
-  c2_machine_agent:
-    file: ./.machine-binding/agent.key
-
-
-
-
   c2_db_password:
     file: C:/ProgramData/C2/secrets/db_runtime_password.txt
   c2_redis_password:

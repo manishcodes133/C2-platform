@@ -11,7 +11,7 @@ class SearchAccessTests(unittest.IsolatedAsyncioTestCase):
                  'headers': [(b'authorization', b'Bearer test')]}
         with patch('app.core.access_gate.live_claims', AsyncMock(return_value=claims)), \
              patch('app.core.software_agreement.require_acceptance', AsyncMock()), \
-             patch('app.licensing.enforcement.LicenseMiddleware.route_feature', return_value=feature):
+             patch('app.core.access_gate.route_feature', return_value=feature):
             await AccessGate(None, None).check(scope)
 
     async def test_read_only_operator_can_query(self):

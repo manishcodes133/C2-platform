@@ -42,7 +42,7 @@ provider / `vms_config_id`, so they never read or change native rows.
 - Only an administrator's **Edit** changes a native path's source (after a
   successful stream check). If saving fails after the change, the previous
   source is put back.
-- MediaMTX keeps API-added paths in memory. A licensed `vms` worker
+- MediaMTX keeps API-added paths in memory. A background worker
   (`native_camera_path_restore`) re-adds missing native paths at startup and
   every 60 s, and Live View re-adds a missing path when someone opens the
   camera. Neither ever touches i2V/Milestone paths. Those are still restored by

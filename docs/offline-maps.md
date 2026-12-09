@@ -14,6 +14,6 @@ Open **Admin → Geospatial → Offline maps** (`/admin/geospatial`). Configure 
 
 Set the attribution required by your dataset, supported zoom range, and XYZ numbering (default) or TMS numbering. Test a tile within the dataset's coverage and visually check its preview: some providers return error messages as successful image responses. Enable and save the configuration. Refresh the operator map and choose **Map Layers → Offline Local Tiles**.
 
-Settings persist in the deployment's `auth_configuration` volume in `offline-maps.json`. Only administrators can change them; reading requires geospatial access and the corresponding license. Updates detect stale revisions to prevent silently overwriting another administrator's changes. Tile URLs must not contain credentials or API keys.
+Settings persist in the deployment's `auth_configuration` volume in `offline-maps.json`. Only administrators can change them; reading requires geospatial access. Updates detect stale revisions to prevent silently overwriting another administrator's changes. Tile URLs must not contain credentials or API keys.
 
 For same-origin `/tiles/` URLs, the deployment administrator must provision tile serving at that path; this deployment does not include map data or a tile server. An external local-network HTTPS tile service works without changing C2's deployment. Offline Grid remains available without geographic data. Internet-free operation still requires access to the C2 server and the local tile server.

@@ -19,7 +19,6 @@ class SignalAnalyzerControlTests(unittest.IsolatedAsyncioTestCase):
         writer.wait_closed = AsyncMock()
         with (
             patch('app.core.app_lifecycle.get_decodio_service_instance', return_value=service),
-            patch('app.licensing.runtime.require_capabilities', new_callable=AsyncMock),
             patch('asyncio.open_connection', new_callable=AsyncMock, return_value=(None, writer)) as connect,
         ):
             await DecodioAdapter().connect('192.0.2.2', 20000)

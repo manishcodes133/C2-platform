@@ -58,7 +58,7 @@ export default function PermissionMatrix({ roles }: { roles: Role[] }) {
   const control = { padding: '9px 12px', border: `1px solid ${theme.colors.border}`, borderRadius: 8, background: theme.colors.surfaceAlt, color: theme.colors.textPrimary };
   return <section style={{ color: theme.colors.textPrimary }} aria-labelledby="permission-matrix-title">
     <h3 id="permission-matrix-title">Permission Matrix</h3>
-    <p style={{ color: theme.colors.textSecondary }}>Read grants viewing access; write grants modification or control access. Licensing and endpoint-specific administrator restrictions still apply.</p>
+    <p style={{ color: theme.colors.textSecondary }}>Read grants viewing access; write grants modification or control access. Endpoint-specific administrator restrictions still apply.</p>
     <p style={{ color: theme.colors.textSecondary }}>Checked boxes are direct grants. Inherited or wildcard access is shown separately and must be removed at its source. ADMIN has built-in access. Scope is shown as stored; current authorization evaluates resource and action.</p>
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
       <input aria-label="Search permissions" placeholder="Search features or permissions" value={search} onChange={e => setSearch(e.target.value)} style={control} />

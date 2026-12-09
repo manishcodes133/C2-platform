@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from app.core import database_configuration as store
 from app.deps import get_current_user_claims
 from app.routers import database_configuration_router as routes
-from app.licensing.enforcement import LicenseMiddleware
 
 VALUES = dict(host='localhost', port=5432, database='test_db', username='test_user',
               password='secret:@/password', sslmode='require')
@@ -146,46 +145,23 @@ class DatabaseReadinessTests(unittest.IsolatedAsyncioTestCase):
         connection = AsyncMock()
         candidate.connect.return_value.__aenter__.return_value = connection
         with patch.object(routes, 'create_async_engine', return_value=candidate), \
-                patch.object(routes, 'check_runtime_role', new_callable=AsyncMock) as role, \
-                patch.object(routes, 'check_schema', new_callable=AsyncMock) as schema:
+                patch.object(routes, 'check_runtime_role', new_callable=AsyncMock) as role:
             await routes.validate_runtime_database(VALUES)
         self.assertEqual(str(connection.execute.call_args.args[0]), 'SET TRANSACTION READ ONLY')
         role.assert_awaited_once_with(connection)
-        schema.assert_awaited_once_with(connection)
         candidate.dispose.assert_awaited_once()
 
-    async def test_incompatible_schema_and_role_are_rejected(self):
-        for failing_check in ('check_runtime_role', 'check_schema'):
-            candidate = MagicMock()
-            candidate.dispose = AsyncMock()
-            candidate.connect.return_value.__aenter__.return_value = AsyncMock()
-            with patch.object(routes, 'create_async_engine', return_value=candidate), \
-                    patch.object(routes, 'check_runtime_role', new_callable=AsyncMock), \
-                    patch.object(routes, 'check_schema', new_callable=AsyncMock):
-                getattr(routes, failing_check).side_effect = RuntimeError('Database prerequisites missing')
-                with self.assertRaises(HTTPException) as caught:
-                    await routes.validate_runtime_database(VALUES)
-                self.assertEqual(caught.exception.status_code, 422)
-            candidate.dispose.assert_awaited_once()
-
-
-class DatabaseLicenseExemptionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_database_operations_do_not_check_license(self):
-        for method, path in [('GET', ''), ('PUT', ''), ('POST', '/test'), ('POST', '/backup'), ('POST', '/restore')]:
-            app = AsyncMock()
-            middleware = LicenseMiddleware(app, None)
-            middleware.check = AsyncMock(side_effect=AssertionError('License must not be checked'))
-            await middleware({'type': 'http', 'method': method, 'path': '/database-configuration' + path}, AsyncMock(), AsyncMock())
-            app.assert_awaited_once()
-            middleware.check.assert_not_awaited()
-
-    async def test_exemption_does_not_cover_other_routes(self):
-        for path in ['/users', '/database-configuration/other', '/database-configuration-other']:
-            middleware = LicenseMiddleware(AsyncMock(), None)
-            middleware.check = AsyncMock(side_effect=RuntimeError('license check reached'))
-            with self.assertRaisesRegex(RuntimeError, 'license check reached'):
-                await middleware({'type': 'http', 'method': 'GET', 'path': path}, AsyncMock(), AsyncMock())
-            middleware.check.assert_awaited_once()
+    async def test_incompatible_role_is_rejected(self):
+        candidate = MagicMock()
+        candidate.dispose = AsyncMock()
+        candidate.connect.return_value.__aenter__.return_value = AsyncMock()
+        with patch.object(routes, 'create_async_engine', return_value=candidate), \
+                patch.object(routes, 'check_runtime_role', new_callable=AsyncMock) as role:
+            role.side_effect = RuntimeError('Database prerequisites missing')
+            with self.assertRaises(HTTPException) as caught:
+                await routes.validate_runtime_database(VALUES)
+            self.assertEqual(caught.exception.status_code, 422)
+        candidate.dispose.assert_awaited_once()
 
 
 if __name__ == '__main__':

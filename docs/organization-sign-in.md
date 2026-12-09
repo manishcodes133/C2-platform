@@ -23,7 +23,7 @@ Local accounts continue working. Keep an active local administrator for recovery
 No provider automatically creates a C2 user or grants a role. Entra object IDs
 and Windows principals are linked explicitly to existing C2 user UUIDs through
 deployment configuration. A user can have both SSO links and a local or LDAP
-password method. C2 active status, roles, permissions, and licensing still apply.
+password method. C2 active status, roles, and permissions still apply.
 Mobile/IMEI accounts use the existing login flow, not browser SSO.
 
 ## Shared setup

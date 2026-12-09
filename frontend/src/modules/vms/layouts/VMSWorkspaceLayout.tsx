@@ -21,16 +21,10 @@ import VMSDashboardPage from "../pages/VMSDashboardPage";
 import PlaybackPage from "../pages/PlaybackPage";
 import BookmarksPage from "../pages/BookmarksPage";
 
-import { useLicense } from "../../../context/LicenseContext";
-
 const CYAN = "#00E5FF";
 
 export default function VMSWorkspaceLayout() {
   const { theme } = useTheme();
-  const { canPage } = useLicense();
-  const tabAllowed = (tab: "live" | "playback" | "bookmarks") => canPage(
-    tab === "live" ? "/vms/dashboard" : `/vms/${tab}`
-  );
 
   const cameras = useVmsStore((s) => s.cameras);
   const setCameras = useVmsStore((s) => s.setCameras);
@@ -79,7 +73,7 @@ export default function VMSWorkspaceLayout() {
   }, [setActiveTab, setSelectedCameraId]);
 
   const handleTabClick = (tab: "live" | "playback" | "bookmarks") => {
-    if (tabAllowed(tab)) setActiveTab(tab);
+    setActiveTab(tab);
   };
 
   return (
@@ -137,8 +131,6 @@ export default function VMSWorkspaceLayout() {
           {/* Mode 1: LIVE VIEW */}
           <button
             id="vms-nav-live"
-            disabled={!tabAllowed("live")}
-            title={tabAllowed("live") ? undefined : "Not included in this license"}
             onClick={() => handleTabClick("live")}
             style={{
               padding: "0 18px",
@@ -167,8 +159,6 @@ export default function VMSWorkspaceLayout() {
           {/* Mode 2: PLAYBACK */}
           <button
             id="vms-nav-playback"
-            disabled={!tabAllowed("playback")}
-            title={tabAllowed("playback") ? undefined : "Not included in this license"}
             onClick={() => handleTabClick("playback")}
             style={{
               padding: "0 18px",
@@ -197,8 +187,6 @@ export default function VMSWorkspaceLayout() {
           {/* Mode 3: BOOKMARKS */}
           <button
             id="vms-nav-bookmarks"
-            disabled={!tabAllowed("bookmarks")}
-            title={tabAllowed("bookmarks") ? undefined : "Not included in this license"}
             onClick={() => handleTabClick("bookmarks")}
             style={{
               padding: "0 18px",
@@ -280,10 +268,9 @@ export default function VMSWorkspaceLayout() {
             position: "relative",
           }}
         >
-          {!tabAllowed(activeTab) && <p role="alert">This VMS mode is not included in your license. Select an available mode above.</p>}
-          {activeTab === "live" && tabAllowed("live") && <VMSDashboardPage />}
-          {activeTab === "playback" && tabAllowed("playback") && <PlaybackPage />}
-          {activeTab === "bookmarks" && tabAllowed("bookmarks") && <BookmarksPage />}
+          {activeTab === "live" && <VMSDashboardPage />}
+          {activeTab === "playback" && <PlaybackPage />}
+          {activeTab === "bookmarks" && <BookmarksPage />}
         </div>
       </div>
     </PageContainer>

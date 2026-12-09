@@ -1,12 +1,12 @@
 # Software agreement integration
 
-This change adds a separate, per-user legal agreement to C2 Platform. It does not replace installation activation, alter signed license entitlements, or resolve a machine-ID mismatch. Terms are a commercial draft requiring Indian-qualified counsel review before release.
+This change adds a separate, per-user legal agreement to C2 Platform. Terms are a commercial draft requiring Indian-qualified counsel review before release.
 
 ## User experience
 
 After authentication, each user must accept agreement version `2026.1` before entering operational screens. The existing theme is used for a responsive native dialog with a scrollable, keyboard-focusable document, labeled acknowledgment, disabled-until-checked **I Agree**, and **Decline**. Decline signs out and creates no acceptance. Escape cannot dismiss required acceptance. Read-only dialogs can be closed with Escape and return focus to their trigger.
 
-The login and dashboard footers carry the full 2026 company copyright and links. **Help → About Software → View License Agreement** displays the current terms later. About shows the configured application name/version and installation license status, including Trial when the signed edition identifies it as a trial. There is no standalone splash screen; the route-loading screen also displays copyright.
+The login and dashboard footers carry the full 2026 company copyright and links. **Help → About Software → View License Agreement** displays the current terms later. About shows the configured application name/version. There is no standalone splash screen; the route-loading screen also displays copyright.
 
 ## Deploy in this order
 
@@ -24,7 +24,7 @@ If rolling back application binaries, retain the acceptance table and its secret
 - Authenticated `GET /legal/acceptance` reads only the caller's current receipt.
 - Authenticated `POST /legal/acceptance` requires `{ "agreed": true, "version": "2026.1", "content_sha256": "<current digest>" }`. Identity comes from the validated session; PostgreSQL supplies the timestamp. Clients cannot supply another account or a timestamp. Existing origin/CSRF safeguards apply.
 - A composite unique key makes repeated acceptance idempotent. The archived document, account ID, version, hash and UTC time are retained. An HMAC binds the receipt to the account, document and time; runtime grants permit SELECT/INSERT only. This is tamper-evident application evidence, not a statutory digital signature or proof that a person read the terms. A compromised application with access to the signing key can forge receipts; restrict that access and retain independent audit backups.
-- AccessGate rejects operational HTTP and WebSocket access without a valid current receipt. Existing sockets are rechecked every five seconds. Authentication, logout, password recovery and license-status inspection remain available. A storage failure fails closed. Installation-license and role-permission checks still apply after acceptance.
+- AccessGate rejects operational HTTP and WebSocket access without a valid current receipt. Existing sockets are rechecked every five seconds. Authentication, logout and password recovery remain available. A storage failure fails closed. Role-permission checks still apply after acceptance.
 - The frontend checks on sign-in, reload, a server rejection, and every minute. Acceptance is not trusted from localStorage. Public health checks and pre-existing machine/media authentication routes retain their own authentication model. External clients using user sessions must implement this agreement flow before operational API use.
 - Test command from the backend environment: `python -m unittest tests.test_software_agreement tests.test_auth_configuration tests.test_sso`. Frontend: `npm run typecheck` and `npm run build`.
 

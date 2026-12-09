@@ -79,7 +79,7 @@ def get_decodio_service_instance() -> DecodioIntegrationService | None:
 
 
 async def initialize_runtime_services(app: FastAPI) -> None:
-    from app.licensing.runtime import register
+    from app.core.service_runtime import register
     global decodio_service_instance
     decodio_snapshot: _DecodioSnapshot | None = None
     ports = []
@@ -130,7 +130,7 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         if decodio_snapshot is not None:
             decodio_service_instance = build_decodio_service(decodio_snapshot)
             app.state.decodio_service = decodio_service_instance
-            await register('decodio', ('decodio',), app.state.decodio_service.start, app.state.decodio_service.stop)
+            await register('decodio', app.state.decodio_service.start, app.state.decodio_service.stop)
         else:
             logger.warning("[startup] Decodio service skipped — no config available.")
             decodio_service_instance = None
@@ -147,7 +147,7 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         port=settings.DF_STREAM_PORT,
     )
     app.state.df_stream_server = df_stream.df_stream_server
-    await register('df_stream', ('direction_finder',), df_stream.df_stream_server.start, df_stream.df_stream_server.stop)
+    await register('df_stream', df_stream.df_stream_server.start, df_stream.df_stream_server.stop)
 
     # ── Start TCP listeners for inbound DF profiles (0.0.0.0 / local) ─────────
     app.state.tcp_listener_services = []
@@ -162,14 +162,13 @@ async def initialize_runtime_services(app: FastAPI) -> None:
         app.state.tcp_listener_services.append(service)
 
     for service in app.state.tcp_listener_services:
-        await register(f'direction_finder:{service.port}', ('direction_finder', 'tcp_listener'), service.start, service.stop)
+        await register(f'direction_finder:{service.port}', service.start, service.stop)
 
     # ── Start DF Outbound TCP Client Manager (connects to remote DF devices) ──
     from app.integrations.tcp_listener.client_manager import df_tcp_client_manager
     app.state.df_tcp_client_manager = df_tcp_client_manager
     await register(
         'df_tcp_client_manager',
-        ('direction_finder',),
         df_tcp_client_manager.start,
         df_tcp_client_manager.stop,
     )
@@ -182,14 +181,13 @@ async def initialize_runtime_services(app: FastAPI) -> None:
 
     await register(
         'df_tcp_forwarder',
-        ('direction_finder',),
         _start_df_tcp_forwarder,
         df_tcp_forwarder.stop_server,
     )
 
     # Start PIDS multi-TCP runtimes
     try:
-        await register('pids', ('pids',), start_pids_runtime, stop_pids_runtime)
+        await register('pids', start_pids_runtime, stop_pids_runtime)
     except Exception as exc:
         logger.warning("[startup] PIDS Manager failed to start: %s", exc)
 

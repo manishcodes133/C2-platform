@@ -21,8 +21,6 @@ def view(record, claims):
 
 @router.post("/streams/{stream_id}/recordings", dependencies=[Depends(require_permission("decodio", "read"))])
 async def start(stream_id: str, request: Request, claims: dict = Depends(require_permission("signal_recordings", "record"))):
-    from app.licensing.runtime import require_capabilities
-    await require_capabilities("decodio")
     try:
         record = await recordings.start_recording(get_decodio_service(request), stream_id, uuid.UUID(claims["sub"]))
         return view(record, claims)

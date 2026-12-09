@@ -1,8 +1,7 @@
 # Database administration
 
-The administrator page is `/admin/database`. Database administration is currently
-exempt from license checks. APIs still require a live administrator session and
-the existing CSRF/access controls. Licensing for other features is unchanged.
+The administrator page is `/admin/database`. APIs require a live administrator
+session and the existing CSRF/access controls.
 
 Install PostgreSQL client tools (`pg_dump` and `pg_restore`) on the backend PATH.
 Use a client version compatible with the server and backup producer. The main
@@ -17,7 +16,7 @@ with a key derived from `SECRET_KEY`, which must contain at least 32 characters.
 Preserve that key when moving or recovering the encrypted configuration.
 
 Test, save, and restart verify both sync/async connectivity and the same runtime
-role and licensing-schema requirements checked at startup. Checks run read-only;
+role requirements checked at startup. Checks run read-only;
 administrative database users and databases missing required migrations are rejected
 before settings are saved or a restart is scheduled.
 Blank passwords preserve the
@@ -33,7 +32,7 @@ Docker restarts the API and its in-process background services. This does not
 restart separately deployed services such as TrackFit, PostgreSQL, or Redis.
 Other deployment modes must restart through their deployment manager.
 Changing the connection does not migrate existing data. Prepare schema, database
-roles, extensions, and a valid installation license on the destination first.
+roles, and extensions on the destination first.
 If a saved connection prevents startup or login, stop services, move `settings.enc`
 out of this directory, and restart to recover using the deployment URLs.
 
